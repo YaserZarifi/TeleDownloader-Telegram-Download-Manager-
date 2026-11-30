@@ -16,7 +16,7 @@ file bytes are Telegram's data centers and your disk.
 
 Free, open source, MIT, and there is nothing to pay for — ever.
 
-**[Download for Windows x64][latest-release]** · [Contributing](#contributing)
+**[Download for Windows x64][latest-release]** · [Contributing](CONTRIBUTING.md)
 
 [release-badge]: https://img.shields.io/github/v/release/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=release
 [downloads-badge]: https://img.shields.io/github/downloads/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/total?style=flat-square&label=release%20downloads
@@ -25,9 +25,6 @@ Free, open source, MIT, and there is nothing to pay for — ever.
 [latest-release]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest
 [releases]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases
 [stargazers]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/stargazers
-[issues]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/issues
-[new-issue]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/issues/new
-[pull-requests]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/pulls
 
 ---
 
@@ -231,14 +228,6 @@ Builds are **unsigned**, so Windows SmartScreen and macOS Gatekeeper will warn
 on first launch until code-signing certificates are set up.
 
 ---
-
-## Contributing
-
-Bug reports, feature ideas, documentation improvements, and code changes are welcome.
-
-- **Report a bug.** Search [existing issues][issues], then [open an issue][new-issue] with your TeleWire version, operating system, steps to reproduce, and what you expected to happen. Remove Telegram credentials and private chat details from logs and screenshots.
-- **Suggest a feature.** [Open an issue][new-issue] describing what you want to do and how the change would help.
-- **Submit a change.** Fork the repository, create a branch from `master`, and follow the [build instructions](#build). Run `npm run build` for frontend changes and test the affected flow in `npm run app`. Open a [pull request][pull-requests] against `master` with a short summary, what you tested, and a link to any related issue.
 
 ## Credits
 
