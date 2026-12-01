@@ -1,24 +1,15 @@
-/**
- * Login. Four possible steps — API credentials, phone, code, 2FA password —
- * each rendered as its own screen rather than one long form, because they are
- * genuinely sequential and each depends on a round-trip to Telegram.
- *
- * Nothing entered here is ever logged or echoed back. The api_hash and the 2FA
- * password are write-only from the UI's perspective: they go straight to Rust,
- * which hands them to the keyring (§10) and never returns them.
- */
-
+import { toCanvas } from "qrcode";
 import type { AuthState } from "../lib/types";
 import * as ipc from "../lib/ipc";
 import { icon } from "../lib/icons";
-import { el, toast } from "../lib/ui";
+import { el } from "../lib/ui";
 
 export interface LoginView {
   el: HTMLElement;
   setState(state: AuthState): void;
 }
 
-const STEPS = ["needs_credentials", "needs_phone", "needs_code", "needs_password"] as const;
+const STEPS = ["needs_phone", "needs_code", "needs_password"] as const;
 
 export function createLogin(opts: { onAuthenticated: (state: AuthState) => void }): LoginView {
   const root = el("div.auth");
@@ -26,7 +17,7 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
   root.append(card);
 
   let busy = false;
-  let current: AuthState = { stage: "needs_credentials" };
+  let stopQr: (() => void) | undefined;
 
   /* ---------- shared chrome ---------------------------------------------- */
 
@@ -84,8 +75,6 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
       const next = await fn();
       if (next.stage === "error") {
         showError(slot, next.message);
-        // A non-recoverable error means the flow has to restart from the top.
-        if (!next.recoverable) setState({ stage: "needs_phone", api_id: 0 });
       } else {
         setState(next);
         if (next.stage === "ready") opts.onAuthenticated(next);
@@ -99,103 +88,7 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
     }
   }
 
-  /* ---------- step 1: API credentials ------------------------------------ */
-
-  function credentialsScreen(): HTMLElement {
-    const slot = errorSlot();
-    const apiId = el("input.input", {
-      id: "api-id",
-      type: "text",
-      inputmode: "numeric",
-      autocomplete: "off",
-      spellcheck: "false",
-      placeholder: "1234567",
-    }) as HTMLInputElement;
-    const apiHash = el("input.input", {
-      id: "api-hash",
-      type: "password",
-      autocomplete: "off",
-      spellcheck: "false",
-      placeholder: "0123456789abcdef0123456789abcdef",
-    }) as HTMLInputElement;
-
-    const go = el("button.btn.btn-primary", { type: "submit" }, "Save credentials") as HTMLButtonElement;
-
-    const openPortal = el("button.btn", { type: "button" }, [
-      el("span", { html: icon("external", 15) }),
-      el("span", {}, "Open my.telegram.org"),
-    ]) as HTMLButtonElement;
-    openPortal.addEventListener("click", () => {
-      ipc.openUrl("https://my.telegram.org/apps").catch(() => {
-        toast("Couldn't open your browser — visit my.telegram.org/apps manually.", "error");
-      });
-    });
-
-    /** A numbered step, so this reads as a short procedure rather than a form
-     *  demanding two opaque secrets. */
-    const step = (n: number, text: string, extra?: HTMLElement) =>
-      el("li.setup-step", {}, [
-        el("span.setup-num.mono", {}, String(n)),
-        el("div", {}, [el("div", { text }), extra ?? null]),
-      ]);
-
-    const form = el("form.auth-form", { novalidate: true }, [
-      // The single most important sentence on this screen: this is not a bot,
-      // and it is not a different kind of account. Users have every reason to
-      // assume otherwise from the field names alone.
-      el("p.auth-note", {}, [
-        el("b", {}, "You'll sign in with your normal phone number in a moment. "),
-        el("span", {}, "This one-time step just registers TeleWire as an app with Telegram — the same thing Telegram Desktop does. It is not a bot, and it doesn't change which account you use or what you can download."),
-      ]),
-
-      el("ol.setup-steps", {}, [
-        step(1, "Open my.telegram.org and sign in with your phone number.", openPortal),
-        step(2, "Choose “API development tools”, then fill in any app name — “TeleWire” is fine."),
-        step(3, "Copy the two values it shows you into the boxes below."),
-      ]),
-
-      el("div.field", {}, [
-        el("label", { for: "api-id" }, "App api_id"),
-        apiId,
-      ]),
-      el("div.field", {}, [
-        el("label", { for: "api-hash" }, "App api_hash"),
-        apiHash,
-        el("p.field-hint", {}, "Saved to your operating system's keychain, on this machine only. You'll never be asked again."),
-      ]),
-      slot,
-      go,
-    ]);
-
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      const id = Number(apiId.value.trim());
-      const hash = apiHash.value.trim();
-      if (!Number.isInteger(id) || id <= 0) {
-        apiId.setAttribute("aria-invalid", "true");
-        showError(slot, "API ID must be the numeric id shown on my.telegram.org.");
-        apiId.focus();
-        return;
-      }
-      if (hash.length < 32) {
-        apiHash.setAttribute("aria-invalid", "true");
-        showError(slot, "API hash looks too short — it's a 32-character hex string.");
-        apiHash.focus();
-        return;
-      }
-      apiId.removeAttribute("aria-invalid");
-      apiHash.removeAttribute("aria-invalid");
-      void submit(go, slot, "Saving…", () => ipc.saveCredentials(id, hash));
-    });
-
-    return el("div", {}, [
-      brand("ONE-TIME SETUP", "About a minute, once. After this you only ever enter your phone number."),
-      stepRail("needs_credentials"),
-      form,
-    ]);
-  }
-
-  /* ---------- step 2: phone ---------------------------------------------- */
+  /* ---------- phone and QR sign-in --------------------------------------- */
 
   function phoneScreen(): HTMLElement {
     const slot = errorSlot();
@@ -206,6 +99,10 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
       placeholder: "+1 555 0100",
     }) as HTMLInputElement;
     const go = el("button.btn.btn-primary", { type: "submit" }, "Send code") as HTMLButtonElement;
+    const qr = el("button.btn.btn-ghost", { type: "button" }, "Sign in with QR code");
+    qr.addEventListener("click", () => {
+      if (!busy) card.replaceChildren(qrScreen());
+    });
 
     const form = el("form.auth-form", { novalidate: true }, [
       el("div.field", {}, [
@@ -215,112 +112,152 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
       ]),
       slot,
       go,
+      qr,
     ]);
 
     form.addEventListener("submit", (e) => {
       e.preventDefault();
-      const value = phone.value.replace(/[\s()-]/g, "");
-      if (!/^\+?\d{6,15}$/.test(value)) {
+      const number = phone.value.replace(/[\s()-]/g, "");
+      if (!/^\+?[1-9]\d{5,14}$/.test(number)) {
         phone.setAttribute("aria-invalid", "true");
         showError(slot, "That doesn't look like a phone number with a country code.");
         phone.focus();
         return;
       }
       phone.removeAttribute("aria-invalid");
-      void submit(go, slot, "Sending…", () => ipc.loginStart(value));
+      const international = number.startsWith("+") ? number : "+" + number;
+      void submit(go, slot, "Sending…", () => ipc.loginStart(international));
     });
 
     return el("div", {}, [
-      brand("SIGN IN", "Your own Telegram account, exactly as the official app uses it."),
+      brand("Sign in to TeleWire", "Use your Telegram phone number or scan a QR code."),
       stepRail("needs_phone"),
       form,
     ]);
   }
 
-  /* ---------- step 3: code ------------------------------------------------ */
-
-  function codeScreen(phoneNumber: string, length: number): HTMLElement {
+  function qrScreen(): HTMLElement {
     const slot = errorSlot();
-    const slots: HTMLInputElement[] = [];
+    const canvas = el("canvas.auth-qr-code", {
+      role: "img",
+      "aria-label": "Telegram sign-in QR code",
+      hidden: true,
+    }) as HTMLCanvasElement;
+    const status = el("p.field-hint", { role: "status" }, "Getting a QR code…");
+    const retry = el("button.btn", { type: "button", hidden: true }, "Try again") as HTMLButtonElement;
+    const back = el("button.btn.btn-ghost", { type: "button" }, "Sign in with phone number") as HTMLButtonElement;
+    const demo = ipc.isDemo();
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    let shown = "";
+    stopQr = () => {
+      active = false;
+      clearTimeout(timer);
+      canvas.hidden = true;
+    };
 
-    /** Segmented entry: one box per digit, with paste, backspace and arrow
-     *  handling. A code is a fixed-length instrument reading, so it should
-     *  look like one — and per-digit boxes make a typo obvious at a glance. */
-    const strip = el("div.code-slots", { role: "group", "aria-label": `Login code, ${length} digits` });
-    for (let i = 0; i < length; i++) {
-      const box = el("input", {
-        type: "text",
-        inputmode: "numeric",
-        autocomplete: i === 0 ? "one-time-code" : "off",
-        maxlength: "1",
-        "aria-label": `Digit ${i + 1}`,
-      }) as HTMLInputElement;
-
-      box.addEventListener("input", () => {
-        box.value = box.value.replace(/\D/g, "").slice(-1);
-        if (box.value && i < length - 1) slots[i + 1].focus();
-        if (slots.every((s) => s.value)) tryVerify();
-      });
-      box.addEventListener("keydown", (e) => {
-        if (e.key === "Backspace" && !box.value && i > 0) slots[i - 1].focus();
-        if (e.key === "ArrowLeft" && i > 0) slots[i - 1].focus();
-        if (e.key === "ArrowRight" && i < length - 1) slots[i + 1].focus();
-      });
-      box.addEventListener("paste", (e) => {
-        e.preventDefault();
-        const digits = (e.clipboardData?.getData("text") ?? "").replace(/\D/g, "");
-        for (let j = 0; j < length - i; j++) slots[i + j].value = digits[j] ?? "";
-        slots[Math.min(i + digits.length, length - 1)].focus();
-        if (slots.every((s) => s.value)) tryVerify();
-      });
-
-      slots.push(box);
-      strip.append(box);
-    }
-
-    const go = el("button.btn.btn-primary", { type: "submit" }, "Verify") as HTMLButtonElement;
-
-    function tryVerify(): void {
-      const code = slots.map((s) => s.value).join("");
-      if (code.length !== length) return;
-      void submit(go, slot, "Verifying…", async () => {
-        const next = await ipc.loginSubmitCode(code);
-        // A rejected code should not leave stale digits sitting in the boxes.
-        if (next.stage === "error" && next.recoverable) {
-          slots.forEach((s) => (s.value = ""));
-          slots[0].focus();
+    async function refresh(): Promise<void> {
+      try {
+        const next = await ipc.loginQr();
+        if (!active) return;
+        if (next.kind === "state") {
+          setState(next.state);
+          if (next.state.stage === "ready") opts.onAuthenticated(next.state);
+          return;
         }
-        return next;
-      });
+        if (shown !== next.url) {
+          await toCanvas(canvas, next.url, { width: 224, margin: 4, errorCorrectionLevel: "M" });
+          if (!active) return;
+          shown = next.url;
+          canvas.hidden = false;
+          status.textContent = demo ? "Preview QR code" : "Waiting for you to scan the code…";
+        }
+        if (!demo) {
+          timer = setTimeout(() => {
+            if (next.expires_at * 1000 <= Date.now()) {
+              canvas.hidden = true;
+              status.textContent = "Refreshing QR code…";
+            }
+            void refresh();
+          }, 1000);
+        }
+      } catch (error) {
+        if (!active) return;
+        canvas.hidden = true;
+        shown = "";
+        status.textContent = "";
+        showError(slot, error instanceof Error ? error.message : String(error));
+        retry.hidden = false;
+      }
     }
 
-    const form = el("form.auth-form", { novalidate: true }, [
-      strip,
-      el("p.field-hint", { style: "text-align:center" }, `Sent to ${phoneNumber}. Check your other Telegram apps.`),
-      slot,
-      go,
-      el("button.btn.btn-ghost", { type: "button" }, "Use a different number"),
-    ]);
-
-    (form.lastElementChild as HTMLButtonElement).addEventListener("click", () => {
-      setState({ stage: "needs_phone", api_id: 0 });
+    retry.addEventListener("click", () => {
+      retry.hidden = true;
+      slot.replaceChildren();
+      status.textContent = "Getting a QR code…";
+      void refresh();
     });
-
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      tryVerify();
+    back.addEventListener("click", () => {
+      stopQr?.();
+      retry.hidden = true;
+      status.textContent = "";
+      void submit(back, slot, "Switching…", ipc.loginCancel);
     });
-
-    queueMicrotask(() => slots[0]?.focus());
+    void refresh();
+    queueMicrotask(() => back.focus());
 
     return el("div", {}, [
-      brand("LOGIN CODE", "Telegram sent a code to your account."),
+      brand("Sign in with QR code", demo
+        ? "Open the desktop app to sign in by scanning a Telegram QR code."
+        : "On your phone, open Telegram and go to Settings → Devices → Link Desktop Device."),
+      el("div.auth-form", {}, [canvas, status, slot, retry, back]),
+    ]);
+  }
+
+  /* ---------- login code -------------------------------------------------- */
+
+  function codeScreen(phoneNumber: string): HTMLElement {
+    const slot = errorSlot();
+    const code = el("input.input", {
+      id: "login-code",
+      type: "text",
+      autocomplete: "one-time-code",
+      autocapitalize: "none",
+      spellcheck: "false",
+    }) as HTMLInputElement;
+    const go = el("button.btn.btn-primary", { type: "submit" }, "Verify") as HTMLButtonElement;
+    const back = el("button.btn.btn-ghost", { type: "button" }, "Choose another sign-in method") as HTMLButtonElement;
+    const form = el("form.auth-form", {}, [
+      el("div.field", {}, [
+        el("label", { for: "login-code" }, "Login code"),
+        code,
+        el("p.field-hint", {}, `Check Telegram for the code sent to ${phoneNumber}.`),
+      ]),
+      slot,
+      go,
+      back,
+    ]);
+    back.addEventListener("click", () => void submit(back, slot, "Switching…", ipc.loginCancel));
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const value = code.value.trim();
+      if (!value) {
+        showError(slot, "Enter the login code Telegram sent you.");
+        code.focus();
+        return;
+      }
+      void submit(go, slot, "Verifying…", () => ipc.loginSubmitCode(value));
+    });
+    queueMicrotask(() => code.focus());
+
+    return el("div", {}, [
+      brand("Enter your login code", "Use the code Telegram sent to your account."),
       stepRail("needs_code"),
       form,
     ]);
   }
 
-  /* ---------- step 4: 2FA -------------------------------------------------- */
+  /* ---------- two-step verification --------------------------------------- */
 
   function passwordScreen(hint: string | null): HTMLElement {
     const slot = errorSlot();
@@ -331,6 +268,8 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
       placeholder: "Your cloud password",
     }) as HTMLInputElement;
     const go = el("button.btn.btn-primary", { type: "submit" }, "Unlock") as HTMLButtonElement;
+    const back = el("button.btn.btn-ghost", { type: "button" }, "Choose another sign-in method") as HTMLButtonElement;
+    back.addEventListener("click", () => void submit(back, slot, "Switching…", ipc.loginCancel));
 
     const form = el("form.auth-form", { novalidate: true }, [
       el("div.field", {}, [
@@ -342,6 +281,7 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
       ]),
       slot,
       go,
+      back,
     ]);
 
     form.addEventListener("submit", (e) => {
@@ -366,16 +306,17 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
   /* ---------- render ------------------------------------------------------ */
 
   function setState(state: AuthState): void {
-    current = state;
+    stopQr?.();
+    stopQr = undefined;
     switch (state.stage) {
-      case "needs_credentials":
-        card.replaceChildren(credentialsScreen());
+      case "missing_app_credentials":
+        card.replaceChildren(brand("Telegram sign-in unavailable", "Install an official TeleWire release to sign in."));
         break;
       case "needs_phone":
         card.replaceChildren(phoneScreen());
         break;
       case "needs_code":
-        card.replaceChildren(codeScreen(state.phone, state.code_length ?? 5));
+        card.replaceChildren(codeScreen(state.phone));
         break;
       case "needs_password":
         card.replaceChildren(passwordScreen(state.hint));
@@ -387,9 +328,10 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
             brand("CONNECTION FAILED", "TeleWire couldn't reach Telegram."),
             el("p.field-error.selectable", {}, state.message),
             (() => {
-              const b = el("button.btn.btn-primary", { type: "button" }, "Start over");
-              b.addEventListener("click", () => setState({ stage: "needs_credentials" }));
-              return b;
+              const b = el("button.btn.btn-primary", { type: "button" }, "Try again") as HTMLButtonElement;
+              const slot = errorSlot();
+              b.addEventListener("click", () => void submit(b, slot, "Connecting…", ipc.getAuthState));
+              return el("div.auth-form", {}, [slot, b]);
             })(),
           ])
         );
@@ -403,8 +345,6 @@ export function createLogin(opts: { onAuthenticated: (state: AuthState) => void 
       queueMicrotask(() => card.querySelector<HTMLElement>("input")?.focus());
     }
   }
-
-  setState(current);
 
   return {
     el: root,

@@ -1434,6 +1434,15 @@ output.mono {
   flex-direction: column;
   gap: var(--s4);
 }
+.auth-qr-code {
+  align-self: center;
+  width: min(224px, 100%);
+  height: auto;
+  border-radius: 12px;
+}
+.auth-qr-code + .field-hint {
+  text-align: center;
+}
 .auth-steps {
   display: flex;
   align-items: center;
@@ -1454,78 +1463,6 @@ output.mono {
 .auth-step[data-current="true"] {
   background: var(--amber);
 }
-.auth-note {
-  font-size: 11.5px;
-  color: var(--text-faint);
-  line-height: 1.6;
-  padding: var(--s3);
-  border-radius: var(--r-md);
-  background: var(--ink-950);
-  border: 1px solid var(--line);
-}
-.auth-note a {
-  color: var(--cyan);
-}
-
-/* First-run setup, shown only when the build carries no embedded app
-   credentials. Numbered steps because it is a short procedure, not a form. */
-.setup-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-}
-.setup-step {
-  display: grid;
-  grid-template-columns: 22px 1fr;
-  gap: var(--s3);
-  align-items: start;
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-dim);
-}
-.setup-num {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--ink-800);
-  border: 1px solid var(--line-strong);
-  color: var(--cyan);
-  font-size: 11px;
-}
-.setup-step .btn {
-  margin-top: var(--s2);
-  height: 30px;
-}
-
-/* Segmented code entry — five slots so the login code reads as an instrument
-   readout rather than a generic text box. */
-.code-slots {
-  display: flex;
-  gap: var(--s2);
-  justify-content: center;
-}
-.code-slots input {
-  width: 44px;
-  height: 54px;
-  text-align: center;
-  font-family: var(--font-mono);
-  font-size: 22px;
-  border-radius: var(--r-md);
-  border: 1px solid var(--line-strong);
-  background: var(--ink-950);
-  color: var(--text);
-  caret-color: var(--amber);
-}
-.code-slots input:focus-visible {
-  border-color: var(--amber);
-  box-shadow: 0 0 0 3px #f2a93b22;
-}
-
 /* ---------- 15. Toasts --------------------------------------------------- */
 
 .toasts {

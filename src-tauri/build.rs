@@ -1,35 +1,17 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-/// Bake the Telegram *application* credentials into the binary so end users
-/// only ever type a phone number.
-///
-/// To be clear about what these are, because the naming misleads: `api_id` /
-/// `api_hash` identify the **app**, not the account. Telegram Desktop has a
-/// pair too. They are not bot credentials and they do not change whose account
-/// signs in — TeleWire always signs in as an ordinary user via phone + code,
-/// exactly like the official client. They are simply required before any
-/// MTProto connection can be opened at all, which is why they cannot be
-/// deferred until after the phone number.
-///
-/// Credentials are read from, in order:
-///   1. the `TELEWIRE_API_ID` / `TELEWIRE_API_HASH` environment variables
-///   2. `src-tauri/telewire.credentials` — a gitignored local file
-///
-/// If neither is present the app falls back to asking the user once, and
-/// stores what they enter in the OS keychain.
-///
-/// The file is gitignored rather than committed on purpose: an `api_id` that
-/// appears in a public repository earns `API_ID_PUBLISHED_FLOOD` from Telegram
-/// and stops working for everyone using it (Plan.md §6.5).
+/// Compile the app registration into the desktop build. Official releases use
+/// CI secrets. Local builds can use the gitignored telewire.credentials file.
 fn main() {
     println!("cargo:rerun-if-env-changed=TELEWIRE_API_ID");
     println!("cargo:rerun-if-env-changed=TELEWIRE_API_HASH");
+    println!("cargo:rerun-if-env-changed=TELEWIRE_REQUIRE_CREDENTIALS");
     println!("cargo:rerun-if-changed=telewire.credentials");
 
     let mut api_id = std::env::var("TELEWIRE_API_ID").unwrap_or_default();
     let mut api_hash = std::env::var("TELEWIRE_API_HASH").unwrap_or_default();
 
-    if api_id.trim().is_empty() || api_hash.trim().is_empty() {
+    if api_id.trim().is_empty() && api_hash.trim().is_empty() {
         if let Ok(text) = std::fs::read_to_string(Path::new("telewire.credentials")) {
             for line in text.lines() {
                 let line = line.trim();
@@ -52,14 +34,28 @@ fn main() {
 
     let api_id = api_id.trim();
     let api_hash = api_hash.trim();
-    if !api_id.is_empty() && !api_hash.is_empty() && api_id.parse::<i32>().is_ok() {
-        // `rustc-env` is what makes `option_env!` in store.rs see these.
-        println!("cargo:rustc-env=TELEWIRE_API_ID={api_id}");
-        println!("cargo:rustc-env=TELEWIRE_API_HASH={api_hash}");
-        println!("cargo:warning=TeleWire: embedding app credentials — users will sign in with a phone number only.");
-    } else {
-        println!("cargo:warning=TeleWire: no app credentials embedded — users will be asked for an API ID and hash on first run. See src-tauri/telewire.credentials.example.");
+    let valid = api_id.parse::<i32>().is_ok_and(|id| id > 0)
+        && api_hash.len() == 32
+        && api_hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+    if !valid
+        && (std::env::var("TELEWIRE_REQUIRE_CREDENTIALS").as_deref() == Ok("1")
+            || !api_id.is_empty()
+            || !api_hash.is_empty())
+    {
+        panic!("Configure TELEWIRE_API_ID and TELEWIRE_API_HASH before building TeleWire.");
     }
 
-    tauri_build::build()
+    tauri_build::build();
+
+    // Cargo dumps build-script stdout on failure. Keep the pair in OUT_DIR
+    // so it does not appear in that output.
+    let credentials = if valid {
+        let id = api_id.parse::<i32>().expect("validated Telegram API ID");
+        format!("Some(({id}, {api_hash:?}))")
+    } else {
+        "None".to_owned()
+    };
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo provides OUT_DIR"));
+    std::fs::write(out_dir.join("telewire_credentials.rs"), credentials)
+        .expect("write generated Telegram app credentials");
 }

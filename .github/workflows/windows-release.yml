@@ -57,6 +57,10 @@ jobs:
           npm.cmd ci
 
       - name: Build versioned Windows installers
+        env:
+          TELEWIRE_REQUIRE_CREDENTIALS: '1'
+          TELEWIRE_API_ID: ${{ secrets.TELEWIRE_API_ID }}
+          TELEWIRE_API_HASH: ${{ secrets.TELEWIRE_API_HASH }}
         run: |
           $version = $env:RELEASE_VERSION
           $overlay = Join-Path $env:RUNNER_TEMP 'telewire-release.json'
@@ -142,6 +146,9 @@ jobs:
       - name: Build the Linux packages
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
+          TELEWIRE_REQUIRE_CREDENTIALS: '1'
+          TELEWIRE_API_ID: ${{ secrets.TELEWIRE_API_ID }}
+          TELEWIRE_API_HASH: ${{ secrets.TELEWIRE_API_HASH }}
         run: |
           overlay="$RUNNER_TEMP/telewire-release.json"
           printf '{"version":"%s"}\n' "$RELEASE_VERSION" > "$overlay"

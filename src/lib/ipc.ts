@@ -19,6 +19,7 @@ import type {
   Job,
   MediaFilter,
   MediaPage,
+  QrLogin,
   Settings,
 } from "./types";
 
@@ -81,8 +82,9 @@ export async function on<T>(event: string, cb: (payload: T) => void): Promise<()
 
 export const getAuthState = () => call<AuthState>("get_auth_state");
 
-export const saveCredentials = (apiId: number, apiHash: string) =>
-  call<AuthState>("save_credentials", { apiId, apiHash });
+export const loginQr = () => call<QrLogin>("login_qr");
+
+export const loginCancel = () => call<AuthState>("login_cancel");
 
 export const loginStart = (phone: string) => call<AuthState>("login_start", { phone });
 

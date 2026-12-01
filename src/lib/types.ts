@@ -20,18 +20,22 @@ export interface TgUser {
 }
 
 export type AuthState =
-  /** No api_id/api_hash on this machine yet. */
-  | { stage: "needs_credentials" }
+  /** This build has no app credentials and there is no legacy registration. */
+  | { stage: "missing_app_credentials" }
   /** Credentials known, no valid session. */
-  | { stage: "needs_phone"; api_id: number }
+  | { stage: "needs_phone" }
   /** A login code has been sent. */
-  | { stage: "needs_code"; phone: string; code_length: number | null }
+  | { stage: "needs_code"; phone: string }
   /** Two-factor password required. */
   | { stage: "needs_password"; hint: string | null }
   /** Signed in and connected. */
   | { stage: "ready"; user: TgUser }
   /** Something went wrong mid-flow; `message` is safe to show. */
   | { stage: "error"; message: string; recoverable: boolean };
+
+export type QrLogin =
+  | { kind: "code"; url: string; expires_at: number }
+  | { kind: "state"; state: AuthState };
 
 /* ---------- channels & media -------------------------------------------- */
 

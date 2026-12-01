@@ -167,10 +167,7 @@ const DEMO_USER: TgUser = {
   phone: "+1 555 0142",
 };
 
-const DEFAULT_API_ID = 611335;
-
 const AUTH_STAGES = [
-  "needs_credentials",
   "needs_phone",
   "needs_code",
   "needs_password",
@@ -196,11 +193,10 @@ function loadAuth(): AuthState {
       /* fall through to the fresh state */
     }
   }
-  return { stage: "needs_credentials" };
+  return { stage: "needs_phone" };
 }
 
 let auth: AuthState = loadAuth();
-let apiId = DEFAULT_API_ID;
 
 /** Single funnel for auth changes: persist, then push the event. */
 function setAuth(next: AuthState): AuthState {
@@ -1093,22 +1089,18 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
     case "get_auth_state":
       return auth;
 
-    case "save_credentials": {
-      const id = argNum(args, "apiId", DEFAULT_API_ID);
-      const hash = argStr(args, "apiHash").trim();
-      if (id <= 0) throw "api_id must be a positive number from my.telegram.org.";
-      if (hash.length === 0) throw "api_hash cannot be empty.";
-      await sleep(150);
-      apiId = id;
-      return setAuth({ stage: "needs_phone", api_id: id });
-    }
+    case "login_qr":
+      return { kind: "code", url: "TeleWire QR sign-in preview", expires_at: 0 };
+
+    case "login_cancel":
+      return setAuth({ stage: "needs_phone" });
 
     case "login_start": {
       const phone = argStr(args, "phone").trim();
       if (phone.replace(/\D/g, "").length < 6)
         throw "Enter a phone number in international format, e.g. +1 555 0142.";
       await sleep(260);
-      return setAuth({ stage: "needs_code", phone, code_length: 5 });
+      return setAuth({ stage: "needs_code", phone });
     }
 
     case "login_submit_code": {
@@ -1130,7 +1122,7 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
 
     case "logout": {
       await sleep(160);
-      return setAuth({ stage: "needs_phone", api_id: apiId });
+      return setAuth({ stage: "needs_phone" });
     }
 
     /* ---- channels ------------------------------------------------------ */

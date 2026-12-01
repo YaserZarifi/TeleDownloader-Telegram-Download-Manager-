@@ -127,25 +127,15 @@ npm run build        # type-check and bundle the frontend
 
 ## First run
 
-**You sign in with your phone number**, exactly like the official Telegram
-app: number → login code → two-factor password if you use one. TeleWire signs
-in as an ordinary user account. It is not a bot, and it can download anything
-your account can already see in Telegram.
+Sign in with your Telegram phone number and login code, or choose **Sign in
+with QR code** and scan it in Telegram under **Settings → Devices → Link
+Desktop Device**. Enter your Telegram two-step verification password if
+prompted. TeleWire uses your account’s existing access to chats and files.
 
-There is one wrinkle, and it is worth explaining rather than hiding.
+### Telegram credentials for builders
 
-### About `api_id` / `api_hash`
-
-Telegram requires every client to identify **the application** before it can
-open a connection at all. Telegram Desktop has such a pair; so does every
-third-party client. It has nothing to do with which account signs in, and it
-is not a bot token.
-
-Because it is required *before* a login code can be sent, it cannot be
-deferred until after the phone number. So there are two ways to handle it:
-
-**As a distributor — recommended.** Register once and bake the values in.
-Everyone who runs your build then sees only a phone-number prompt:
+Register the app once at <https://my.telegram.org/apps>. For a local build,
+copy the example and fill in the API ID and hash before packaging:
 
 ```bash
 cp src-tauri/telewire.credentials.example src-tauri/telewire.credentials
@@ -153,20 +143,10 @@ cp src-tauri/telewire.credentials.example src-tauri/telewire.credentials
 npm run bundle:windows  # for Windows x64 releases
 ```
 
-That file is gitignored. You can also pass `TELEWIRE_API_ID` and
-`TELEWIRE_API_HASH` as environment variables at build time.
-
-**As someone building from source with no credentials baked in.** The app
-walks you through a one-time setup: open <https://my.telegram.org/apps>, sign
-in with your phone number, create an app with any name, and paste the two
-values. They go into your OS keychain and you are never asked again.
-
-### Why the project doesn't just ship a shared pair
-
-An `api_id` that appears in a public repository gets flagged by Telegram with
-`API_ID_PUBLISHED_FLOOD` and stops working — for everyone using it. Shipping
-one would break the app for every user the moment it was noticed, so the repo
-stays free of credentials by design.
+The file is gitignored. You can also pass `TELEWIRE_API_ID` and
+`TELEWIRE_API_HASH` as build environment variables. The GitHub release
+workflow reads both from repository Actions secrets. Users of those releases
+can go straight to phone or QR sign-in.
 
 ---
 
@@ -206,7 +186,7 @@ concrete claim rather than boilerplate — and one you can check in the source:
   request: it runs under a Content-Security-Policy that permits no remote
   origin, and even the fonts are bundled into the app rather than fetched from
   a CDN.
-- Your `api_hash` is stored in the operating system's keychain (Windows
+- An API hash saved by an older TeleWire build is stored in the operating system's keychain (Windows
   Credential Manager / macOS Keychain / Linux Secret Service), not in a config
   file.
 - The MTProto session lives in a SQLite file in your per-user app data
