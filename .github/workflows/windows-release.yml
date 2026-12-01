@@ -143,6 +143,27 @@ jobs:
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
           npm ci
 
+      - name: Prepare the AppImage launcher
+        run: |
+          # Tauri copies this cache entry into the AppImage without checking its contents.
+          cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/tauri"
+          launcher="$RUNNER_TEMP/telewire-apprun"
+          checksum=f30140a43a0a59e46db21bdefdf749b9e9f2c6946e92afabbacf98b8ae73fb4f
+
+          for url in \
+            https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64 \
+            https://github.com/AppImage/AppImageKit/releases/download/continuous/AppRun-x86_64
+          do
+            if curl --fail --silent --show-error --location --retry 2 --retry-all-errors \
+                --max-time 60 --output "$launcher" "$url" &&
+                printf '%s  %s\n' "$checksum" "$launcher" | sha256sum --check --status; then
+              install -D -m 755 "$launcher" "$cache_dir/AppRun-x86_64"
+              exit 0
+            fi
+            echo "Could not verify the AppImage launcher from $url." >&2
+          done
+          exit 1
+
       - name: Build the Linux packages
         env:
           APPIMAGE_EXTRACT_AND_RUN: '1'
