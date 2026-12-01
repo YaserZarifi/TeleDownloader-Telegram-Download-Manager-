@@ -1,16 +1,43 @@
-name: Windows release
+name: Desktop release
 
 on:
   push:
     branches: [master]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Set the release version
+        id: release
+        run: |
+          version=$(jq -er '.version' src-tauri/tauri.conf.json)
+          if [[ ! $version =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo 'Expected a three-part numeric version in tauri.conf.json.' >&2
+            exit 1
+          fi
+          patch=$((BASH_REMATCH[3] + GITHUB_RUN_NUMBER))
+          if (( patch > 65535 )); then
+            echo 'The patch version exceeds the MSI limit.' >&2
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.$patch" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: version
     runs-on: windows-2022
     timeout-minutes: 45
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -31,11 +58,7 @@ jobs:
 
       - name: Build versioned Windows installers
         run: |
-          $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-          $base = [version]$config.version
-          $patch = $base.Build + [int]$env:GITHUB_RUN_NUMBER
-          if ($patch -gt 65535) { throw 'The patch version exceeds the MSI limit.' }
-          $version = "$($base.Major).$($base.Minor).$patch"
+          $version = $env:RELEASE_VERSION
           $overlay = Join-Path $env:RUNNER_TEMP 'telewire-release.json'
           @{ version = $version } | ConvertTo-Json | Set-Content -LiteralPath $overlay
 
@@ -45,7 +68,6 @@ jobs:
           $bundles = 'src-tauri/target/x86_64-pc-windows-msvc/release/bundle'
           $exe = Get-Item -LiteralPath "$bundles/nsis/TeleWire_${version}_x64-setup.exe"
           $msi = Get-Item -LiteralPath "$bundles/msi/TeleWire_${version}_x64_en-US.msi"
-          "RELEASE_VERSION=$version" >> $env:GITHUB_ENV
           "EXE_INSTALLER=$($exe.FullName)" >> $env:GITHUB_ENV
           "MSI_INSTALLER=$($msi.FullName)" >> $env:GITHUB_ENV
 
@@ -72,12 +94,135 @@ jobs:
             if (!$app.HasExited) { Stop-Process -Id $app.Id -ErrorAction SilentlyContinue }
           }
 
+      - name: Upload Windows installers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: telewire-windows-x64
+          path: |
+            ${{ env.EXE_INSTALLER }}
+            ${{ env.MSI_INSTALLER }}
+          if-no-files-found: error
+
+  linux:
+    needs: version
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_VERSION: ${{ needs.version.outputs.version }}
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Install Linux build and test dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl file git \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
+            libdbus-1-dev libssl-dev patchelf xauth xdotool xvfb xz-utils
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6.3.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Rust and frontend dependencies
+        run: |
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error https://sh.rustup.rs | \
+            sh -s -- -y --profile minimal --no-modify-path
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          npm ci
+
+      - name: Build the Linux packages
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          overlay="$RUNNER_TEMP/telewire-release.json"
+          printf '{"version":"%s"}\n' "$RELEASE_VERSION" > "$overlay"
+          npm run bundle -- --ci --config "$overlay" --bundles deb,appimage -- --locked
+
+          shopt -s nullglob
+          packages=(src-tauri/target/release/bundle/deb/*_"$RELEASE_VERSION"_amd64.deb)
+          images=(src-tauri/target/release/bundle/appimage/*_"$RELEASE_VERSION"_amd64.AppImage)
+          if (( ${#packages[@]} != 1 || ${#images[@]} != 1 )); then
+            echo 'Expected one versioned Debian package and one AppImage.' >&2
+            exit 1
+          fi
+          echo "DEB_PACKAGE=$PWD/${packages[0]}" >> "$GITHUB_ENV"
+          echo "APPIMAGE_PACKAGE=$PWD/${images[0]}" >> "$GITHUB_ENV"
+
+      - name: Launch TeleWire from both Linux packages
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          launch_check() {
+            xvfb-run -a bash -euo pipefail -c '
+              "$1" &
+              app=$!
+              trap '\''kill "$app" 2>/dev/null || true'\'' EXIT
+              for ((attempt=0; attempt<30; attempt++)); do
+                if ! kill -0 "$app" 2>/dev/null; then
+                  echo "TeleWire exited before opening its window." >&2
+                  exit 1
+                fi
+                if xdotool search --onlyvisible --name "^TeleWire$" >/dev/null 2>&1; then
+                  exit 0
+                fi
+                sleep 1
+              done
+              echo "The TeleWire window did not open." >&2
+              exit 1
+            ' -- "$1"
+          }
+
+          chmod +x "$APPIMAGE_PACKAGE"
+          launch_check "$APPIMAGE_PACKAGE"
+          apt-get install -y "$DEB_PACKAGE"
+          launch_check /usr/bin/telewire
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: telewire-linux-x64
+          path: |
+            ${{ env.DEB_PACKAGE }}
+            ${{ env.APPIMAGE_PACKAGE }}
+          if-no-files-found: error
+
+  publish:
+    needs: [version, windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: telewire-*-x64
+          merge-multiple: true
+          path: release-assets
+
       - name: Publish the GitHub release
+        shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           $tag = "v$env:RELEASE_VERSION"
-          $assets = @($env:EXE_INSTALLER, $env:MSI_INSTALLER)
+          $assets = @(foreach ($extension in '.exe', '.msi', '.deb', '.AppImage') {
+            $files = @(Get-ChildItem release-assets -File | Where-Object Extension -eq $extension)
+            if ($files.Count -ne 1 -or $files[0].Length -eq 0) {
+              throw "Expected one non-empty $extension release asset."
+            }
+            $files[0].FullName
+          })
           $details = gh release view $tag --json isDraft,targetCommitish,assets 2>$null
           if ($LASTEXITCODE -ne 0) {
             gh release create $tag @assets --target $env:GITHUB_SHA --generate-notes `
@@ -98,7 +243,7 @@ jobs:
 
           foreach ($asset in $assets) {
             if ((Split-Path -Leaf $asset) -notin $release.assets.name) {
-              throw "$tag is already published without all expected installers."
+              throw "$tag is already published without all expected packages."
             }
           }
-          Write-Host "$tag already contains both installers."
+          Write-Host "$tag already contains all four packages."

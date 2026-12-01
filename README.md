@@ -16,7 +16,7 @@ file bytes are Telegram's data centers and your disk.
 
 Free, open source, MIT, and there is nothing to pay for — ever.
 
-**[Download for Windows x64][latest-release]** · [Contributing](CONTRIBUTING.md)
+**[Downloads for Windows and Linux x64][latest-release]** · [Contributing](CONTRIBUTING.md)
 
 [release-badge]: https://img.shields.io/github/v/release/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=release
 [downloads-badge]: https://img.shields.io/github/downloads/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/total?style=flat-square&label=release%20downloads
@@ -51,12 +51,36 @@ Free, open source, MIT, and there is nothing to pay for — ever.
 
 ## Install
 
+Choose a package from the [latest GitHub release][latest-release].
+
+| Platform | Package |
+|---|---|
+| Windows x64 | `.exe` setup or `.msi` |
+| Debian, Ubuntu, and compatible Linux distributions (x86_64) | `.deb` |
+| Other compatible Linux distributions (x86_64) | `.AppImage` |
+
+On Debian-based systems, install the downloaded package with
+`sudo apt install ./<downloaded-file>.deb`, replacing the placeholder with the
+filename. For the AppImage, make the downloaded file executable and run it.
+
+```bash
+chmod +x ./TeleWire_*.AppImage
+./TeleWire_*.AppImage
+```
+
+If the AppImage reports a FUSE error, run it with `--appimage-extract-and-run`.
+Telegram setup on Linux uses a running Secret Service keyring, such as GNOME
+Keyring or KWallet with its Secret Service interface enabled.
+
 ### Prerequisites
 
 - **Rust 1.85 or newer** — the `grammers` 0.10 crates are Rust edition 2024
 - **Node.js 18+**
 - A platform webview: **WebView2** on Windows (preinstalled on Windows 11),
   **WebKitGTK** on Linux, **WKWebView** on macOS
+
+For Linux source builds, install the [Tauri Linux prerequisites][tauri-prerequisites]
+and the D-Bus development headers (`libdbus-1-dev` on Ubuntu and Debian).
 
 For Windows x64 installers, install Visual Studio Build Tools with the
 **Desktop development with C++** workload and run
@@ -75,12 +99,15 @@ npm run bundle:windows  # build the Windows x64 NSIS and MSI installers
 ```
 
 Use `npm run bundle:windows` for Windows x64 releases. The installers are
-written to `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/`. On other
-platforms, use `npm run bundle`.
+written to `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/`. On Linux,
+run `npm run bundle -- --bundles deb,appimage` to write the packages under
+`src-tauri/target/release/bundle/`.
 
-Every push to `master`, including merged pull requests, builds the Windows x64
-installers on GitHub Actions. The workflow installs the EXE package and waits
-for the TeleWire window before publishing the EXE and MSI on GitHub Releases.
+Every push to `master`, including merged pull requests, builds Windows and
+Linux x64 packages in parallel on GitHub Actions. The workflow checks that
+TeleWire opens from the Windows EXE, the Linux `.deb`, and the AppImage before
+publishing all four packages together. Linux packages are built on Ubuntu
+22.04 and checked there. Compatibility can vary across distributions.
 Release builds add the workflow run number to the patch version in
 `src-tauri/tauri.conf.json` so successive installers have distinct versions.
 
@@ -218,7 +245,7 @@ Telegram's official client.
 | M4 — Parallel chunked downloads | Done |
 | M5 — Queue with pause / resume / cancel / retry | Done |
 | M6 — Crash resume, adaptive concurrency, auto-organised folders | Implemented; resume-after-kill not yet exercised across a full matrix of file sizes |
-| M7 — Installers for Windows / macOS / Linux | Windows only so far. The macOS and Linux targets are configured but have not been built or tested — no Apple or Linux machine has run this yet. |
+| M7 — Installers for Windows / macOS / Linux | GitHub Actions builds Windows x64 and Linux x86_64 packages. The macOS target is configured and awaits build and runtime testing. |
 
 Not yet built, and deliberately parked: cross-channel search, duplicate
 detection by file hash, a per-connection throughput graph, CI-built signed
@@ -241,3 +268,5 @@ Developed by **Yaser Zarifi**.
 
 MIT — see [LICENSE](LICENSE). Compatible with `grammers`' MIT/Apache-2.0 dual
 license.
+
+[tauri-prerequisites]: https://v2.tauri.app/start/prerequisites/#linux
