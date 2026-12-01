@@ -120,7 +120,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates curl file git \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
-            libdbus-1-dev libssl-dev patchelf xauth xdotool xvfb xz-utils
+            libdbus-1-dev libssl-dev patchelf xauth xdg-utils xdotool xvfb xz-utils
+          test -x /usr/bin/xdg-open
 
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
