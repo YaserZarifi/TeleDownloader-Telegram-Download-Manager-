@@ -217,8 +217,9 @@ jobs:
           RELEASE_VERSION: ${{ needs.version.outputs.version }}
         run: |
           $tag = "v$env:RELEASE_VERSION"
+          $downloaded = Get-ChildItem release-assets -File -Recurse
           $assets = @(foreach ($extension in '.exe', '.msi', '.deb', '.AppImage') {
-            $files = @(Get-ChildItem release-assets -File | Where-Object Extension -eq $extension)
+            $files = @($downloaded | Where-Object Extension -eq $extension)
             if ($files.Count -ne 1 -or $files[0].Length -eq 0) {
               throw "Expected one non-empty $extension release asset."
             }
