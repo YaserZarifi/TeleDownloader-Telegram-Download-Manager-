@@ -44,7 +44,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_auth_state,
-            commands::save_credentials,
+            commands::login_qr,
+            commands::login_cancel,
             commands::login_start,
             commands::login_submit_code,
             commands::login_submit_password,

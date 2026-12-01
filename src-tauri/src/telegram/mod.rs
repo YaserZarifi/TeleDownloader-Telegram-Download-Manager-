@@ -8,6 +8,7 @@
 
 pub mod channel;
 pub mod download;
+mod qr;
 
 use anyhow::{anyhow, Context, Result};
 use grammers_client::client::{LoginToken, PasswordToken};
@@ -16,8 +17,10 @@ use grammers_mtsender::SenderPool;
 use grammers_session::storages::SqliteSession;
 use grammers_session::types::PeerRef;
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use tokio::task::JoinHandle;
 
 use crate::model::{AuthState, TgUser};
 use crate::store;
@@ -28,6 +31,11 @@ use crate::store;
 #[derive(Default)]
 struct Inner {
     client: Option<Client>,
+    session: Option<Arc<SqliteSession>>,
+    runner: Option<JoinHandle<()>>,
+    qr_active: bool,
+    qr_code: Option<qr::Code>,
+    qr_updated: Arc<AtomicBool>,
     /// Set between `request_login_code` and a successful `sign_in`.
     login_token: Option<LoginToken>,
     /// Set when Telegram answers `sign_in` with SESSION_PASSWORD_NEEDED.
@@ -75,20 +83,17 @@ impl Telegram {
         let SenderPool {
             runner,
             handle,
-            mut updates,
+            updates,
         } = SenderPool::new(Arc::clone(&session), creds.api_id);
 
         // The runner drives every connection. Without this spawn, every
         // request fails with `InvocationError::Dropped` — and it fails at
         // runtime, not compile time, so it is worth stating plainly.
-        tokio::spawn(runner.run());
-
-        // TeleWire is a download manager, not a chat client: it subscribes to
-        // no updates. The channel is unbounded, so it still has to be drained
-        // or it would grow for the lifetime of the process.
-        tokio::spawn(async move { while updates.recv().await.is_some() {} });
+        inner.runner = Some(tokio::spawn(runner.run()));
+        tokio::spawn(qr::watch_approval(updates, Arc::clone(&inner.qr_updated)));
 
         let client = Client::new(handle);
+        inner.session = Some(session);
         inner.client = Some(client.clone());
         Ok(Some(client))
     }
@@ -113,27 +118,15 @@ impl Telegram {
         if inner.login_token.is_some() {
             return AuthState::NeedsCode {
                 phone: inner.phone.clone().unwrap_or_default(),
-                code_length: None,
             };
         }
         if let Some(user) = &inner.user {
             return AuthState::Ready { user: user.clone() };
         }
 
-        let creds = match store::load_credentials() {
-            Ok(Some(c)) => c,
-            Ok(None) => return AuthState::NeedsCredentials,
-            Err(e) => {
-                return AuthState::Error {
-                    message: format!("{e:#}"),
-                    recoverable: false,
-                }
-            }
-        };
-
         let client = match Self::ensure_client(inner).await {
             Ok(Some(c)) => c,
-            Ok(None) => return AuthState::NeedsCredentials,
+            Ok(None) => return AuthState::MissingAppCredentials,
             Err(e) => {
                 return AuthState::Error {
                     message: format!("{e:#}"),
@@ -154,9 +147,7 @@ impl Telegram {
                     recoverable: true,
                 },
             },
-            Ok(false) => AuthState::NeedsPhone {
-                api_id: creds.api_id,
-            },
+            Ok(false) => AuthState::NeedsPhone,
             Err(e) => AuthState::Error {
                 message: friendly(&e.to_string()),
                 recoverable: true,
@@ -164,23 +155,38 @@ impl Telegram {
         }
     }
 
-    pub async fn save_credentials(&self, api_id: i32, api_hash: &str) -> Result<AuthState> {
-        store::save_credentials(api_id, api_hash)?;
+    pub async fn cancel_login(&self) -> Result<AuthState> {
         let mut inner = self.inner.lock().await;
-        // Credentials changed: drop any half-built client so the next call
-        // rebuilds the pool with the new api_id.
-        *inner = Inner::default();
+        if inner.qr_active {
+            // An unexpired code can still be scanned. Stop using its
+            // authorization key before opening another login flow.
+            if let Some(client) = inner.client.take() {
+                client.disconnect();
+            }
+            if let Some(runner) = inner.runner.take() {
+                let _ = runner.await;
+            }
+            *inner = Inner::default();
+            store::clear_session()?;
+        } else {
+            inner.login_token = None;
+            inner.password_token = None;
+            inner.phone = None;
+        }
         Ok(self.state_locked(&mut inner).await)
     }
 
     pub async fn start_login(&self, phone: &str) -> Result<AuthState> {
         let creds = store::load_credentials()?
-            .ok_or_else(|| anyhow!("Enter your API ID and hash first."))?;
+            .context("Telegram app credentials are missing.")?;
 
         let mut inner = self.inner.lock().await;
+        if inner.qr_active || inner.password_token.is_some() || inner.user.is_some() {
+            return Ok(self.state_locked(&mut inner).await);
+        }
         let client = Self::ensure_client(&mut inner)
             .await?
-            .ok_or_else(|| anyhow!("Enter your API ID and hash first."))?;
+            .context("Telegram app credentials are missing.")?;
 
         match client.request_login_code(phone, &creds.api_hash).await {
             Ok(token) => {
@@ -188,10 +194,6 @@ impl Telegram {
                 inner.phone = Some(phone.to_owned());
                 Ok(AuthState::NeedsCode {
                     phone: phone.to_owned(),
-                    // Telegram reports the expected length on the raw type, but
-                    // grammers keeps `LoginToken`'s fields private. Five is the
-                    // universal case; the UI treats this as a hint, not a rule.
-                    code_length: Some(5),
                 })
             }
             Err(e) => Ok(AuthState::Error {
@@ -253,6 +255,7 @@ impl Telegram {
 
         match client.check_password(token, password).await {
             Ok(user) => {
+                inner.qr_active = false;
                 let user = to_tg_user(&user);
                 inner.user = Some(user.clone());
                 Ok(AuthState::Ready { user })
@@ -365,7 +368,7 @@ pub fn friendly(raw: &str) -> String {
     } else if upper.contains("PHONE_NUMBER_BANNED") {
         "Telegram has banned that number.".into()
     } else if upper.contains("API_ID_INVALID") || upper.contains("API_ID_PUBLISHED") {
-        "That API ID and hash pair was rejected. Re-check them at my.telegram.org/apps.".into()
+        "Telegram rejected this build’s app credentials. Try the latest TeleWire release.".into()
     } else if upper.contains("FLOOD_WAIT") {
         format!("Telegram is rate-limiting this account: {raw}")
     } else if upper.contains("USERNAME_NOT_OCCUPIED") || upper.contains("USERNAME_INVALID") {

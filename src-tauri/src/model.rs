@@ -20,15 +20,12 @@ pub struct TgUser {
 #[derive(Debug, Clone, Serialize)]
 #[serde(tag = "stage", rename_all = "snake_case")]
 pub enum AuthState {
-    /// No api_id/api_hash stored on this machine yet.
-    NeedsCredentials,
+    /// The build has no app credentials and there is no legacy registration.
+    MissingAppCredentials,
     /// Credentials known, but no authorised session.
-    NeedsPhone { api_id: i32 },
+    NeedsPhone,
     /// A login code has been sent to the user's other devices.
-    NeedsCode {
-        phone: String,
-        code_length: Option<u32>,
-    },
+    NeedsCode { phone: String },
     /// Account has a cloud password.
     NeedsPassword { hint: Option<String> },
     /// Signed in.
@@ -36,6 +33,13 @@ pub enum AuthState {
     /// Flow-level failure. `recoverable` means the same step can be retried;
     /// otherwise the UI restarts from the top.
     Error { message: String, recoverable: bool },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum QrLogin {
+    Code { url: String, expires_at: i32 },
+    State { state: AuthState },
 }
 
 /* -------------------------------------------------------------- channels */

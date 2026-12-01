@@ -1,11 +1,11 @@
 //! On-disk and in-keychain persistence.
 //!
-//! Three distinct things get stored, deliberately in three different places:
+//! Local storage for sessions, settings and legacy app credentials.
 //!
 //! | What            | Where                          | Why |
 //! |-----------------|--------------------------------|-----|
-//! | `api_hash`      | OS keychain                    | It is a credential. §10.1. |
-//! | `api_id`        | settings file                  | Not secret — it is a public app identifier. |
+//! | Legacy API hash | OS keychain                    | Used by older installs. |
+//! | Legacy API ID   | Settings file                  | Used by older installs. |
 //! | MTProto session | `telewire.session` (SQLite)    | grammers 0.10 owns this file; see note below. |
 //! | Settings        | `settings.json`                | Plain preferences, nothing sensitive. |
 //!
@@ -82,77 +82,27 @@ fn keyring_entry() -> Result<keyring::Entry> {
         .context("could not open the system keychain")
 }
 
-/// Credentials baked in at compile time, if whoever built this binary supplied
-/// them:
-///
-/// ```sh
-/// TELEWIRE_API_ID=1234567 TELEWIRE_API_HASH=abc… npm run bundle
-/// ```
-///
-/// This is the difference between "sign in with your phone number" and "first
-/// go and register an application". A binary built with these set never shows
-/// the credentials screen at all.
-///
-/// It is deliberately *not* a checked-in default. Plan.md §6.5 rules out
-/// shipping shared credentials in a public repo, and Telegram enforces the
-/// same thing from the other side: an api_id that shows up in a public
-/// codebase gets `API_ID_PUBLISHED_FLOOD` and stops working for everyone using
-/// it. So the repo stays clean, and each distributor supplies their own.
-fn embedded_credentials() -> Option<Credentials> {
-    let id = option_env!("TELEWIRE_API_ID")?.trim();
-    let hash = option_env!("TELEWIRE_API_HASH")?.trim();
-    if id.is_empty() || hash.is_empty() {
-        return None;
-    }
-    Some(Credentials {
-        api_id: id.parse().ok()?,
-        api_hash: hash.to_owned(),
-    })
-}
-
-// No `has_embedded_credentials()` helper is needed: `load_credentials()`
-// already returns them, so a build that carries credentials simply never
-// produces `AuthState::NeedsCredentials` and the UI opens on the phone screen.
-
-pub fn save_credentials(api_id: i32, api_hash: &str) -> Result<()> {
-    keyring_entry()?
-        .set_password(api_hash)
-        .context("could not write the API hash to the system keychain")?;
-
-    let mut stored = load_stored()?;
-    stored.api_id = Some(api_id);
-    write_stored(&stored)
-}
-
+/// Embedded credentials take precedence in official builds.
 pub fn load_credentials() -> Result<Option<Credentials>> {
-    // Anything the user entered themselves wins, so a build with embedded
-    // credentials can still be pointed at a personal registration.
+    const EMBEDDED: Option<(i32, &str)> =
+        include!(concat!(env!("OUT_DIR"), "/telewire_credentials.rs"));
+    if let Some((api_id, api_hash)) = EMBEDDED {
+        return Ok(Some(Credentials {
+            api_id,
+            api_hash: api_hash.to_owned(),
+        }));
+    }
+
+    // Older builds stored the ID in settings and the hash in the keychain.
     let Some(api_id) = load_stored()?.api_id else {
-        return Ok(embedded_credentials());
+        return Ok(None);
     };
     let api_hash = match keyring_entry()?.get_password() {
         Ok(hash) => hash,
-        // A missing keychain entry is a normal "not set up yet" state, not an
-        // error worth surfacing — e.g. the settings file survived but the
-        // keychain item was revoked. Fall back to whatever the build carries.
-        Err(keyring::Error::NoEntry) => return Ok(embedded_credentials()),
+        Err(keyring::Error::NoEntry) => return Ok(None),
         Err(e) => return Err(anyhow::anyhow!(e)).context("could not read the API hash"),
     };
     Ok(Some(Credentials { api_id, api_hash }))
-}
-
-/// Forget the API hash entirely. Not reachable from the UI today: signing out
-/// deliberately keeps the app registration, and there is no "forget this
-/// install" affordance yet. Kept because deleting the keychain item is the one
-/// operation a user might reasonably need to perform and shouldn't have to do
-/// with a keychain editor.
-#[allow(dead_code)]
-pub fn clear_credentials() -> Result<()> {
-    if let Ok(entry) = keyring_entry() {
-        // Deleting an absent entry is not a failure worth propagating.
-        let _ = entry.delete_credential();
-    }
-    Ok(())
 }
 
 /// Remove the MTProto session so the next launch starts unauthenticated.

@@ -14,7 +14,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::model::{
-    AuthState, ChannelInfo, Job, MediaFilter, MediaPage, Settings, EV_AUTH,
+    AuthState, ChannelInfo, Job, MediaFilter, MediaPage, QrLogin, Settings, EV_AUTH,
 };
 use crate::store;
 use crate::telegram::{channel, download::Engine, Telegram};
@@ -44,19 +44,13 @@ pub async fn get_auth_state(state: State<'_, AppState>) -> Result<AuthState, Str
 }
 
 #[tauri::command]
-pub async fn save_credentials(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    api_id: i32,
-    api_hash: String,
-) -> Result<AuthState, String> {
-    let next = state
-        .tg
-        .save_credentials(api_id, api_hash.trim())
-        .await
-        .map_err(err)?;
-    broadcast(&app, &next).await;
-    Ok(next)
+pub async fn login_qr(state: State<'_, AppState>) -> Result<QrLogin, String> {
+    state.tg.qr_login().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn login_cancel(state: State<'_, AppState>) -> Result<AuthState, String> {
+    state.tg.cancel_login().await.map_err(err)
 }
 
 #[tauri::command]
