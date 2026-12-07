@@ -211,17 +211,17 @@ fn inflate_stripped_jpeg(stripped: &[u8]) -> Option<Vec<u8>> {
 
 /// A tiny inline preview for a message's media, or `None`.
 ///
-/// Only ever uses bytes that already arrived with the message — no extra
-/// request per tile — so a grid of hundreds of thumbnails costs nothing and
-/// cannot compete with the download engine for bandwidth.
+/// Uses bytes already carried in the message when possible. Larger Telegram
+/// previews are fetched separately by `thumbnail_for_message`, on demand for
+/// visible grid tiles, rather than during channel pagination.
 pub fn thumbnail_for(media: &Media) -> Option<String> {
     // The raw TL types are walked directly rather than via
     // `Downloadable::to_data()`: that trait method's default is `None`, and in
     // practice nothing useful comes back through the `Media` wrapper — which
     // is why every tile initially fell back to its glyph. Photos keep their
     // preview in `photo.sizes`; documents (playable videos, GIFs, stickers)
-    // keep theirs in `document.thumbs`. A document uploaded as a plain file
-    // genuinely has no preview, and the glyph fallback is the right answer.
+    // keep theirs in `document.thumbs`. Non-inline sizes are fetched on demand
+    // by `thumbnail_for_message`; files with no advertised preview use a glyph.
     let raw = match media {
         Media::Photo(photo) => inline_from_photo(&photo.raw),
         Media::Document(doc) => inline_from_document(&doc.raw),
@@ -238,6 +238,135 @@ pub fn thumbnail_for(media: &Media) -> Option<String> {
         return None;
     };
     Some(format!("data:image/jpeg;base64,{}", base64_encode(&jpeg)))
+}
+
+/// Fetch a Telegram-hosted media thumbnail when the message only contains its
+/// size/type metadata. Called lazily for visible grid tiles, never for every
+/// file in a channel page.
+pub async fn thumbnail_for_message(
+    client: &Client,
+    peer: PeerRef,
+    message_id: i32,
+) -> Result<Option<String>> {
+    let messages = client
+        .get_messages_by_id(peer, &[message_id])
+        .await
+        .map_err(|error| anyhow!(friendly(&error.to_string())))?;
+    let Some(media) = messages.into_iter().flatten().next().and_then(|m| m.media()) else {
+        return Ok(None);
+    };
+    if let Some(inline) = thumbnail_for(&media) {
+        return Ok(Some(inline));
+    }
+
+    let Some((location, dc_id)) = remote_thumbnail_location(&media) else {
+        return Ok(None);
+    };
+    let request = tl::functions::upload::GetFile {
+        precise: false,
+        cdn_supported: false,
+        location,
+        offset: 0,
+        limit: 256 * 1024,
+    };
+    if dc_id > 0 {
+        super::download::ensure_dc_auth(client, dc_id).await?;
+    }
+    let file = if dc_id > 0 {
+        client.invoke_in_dc(dc_id, &request).await
+    } else {
+        client.invoke(&request).await
+    }
+    .map_err(|error| anyhow!(friendly(&error.to_string())))?;
+
+    let tl::enums::upload::File::File(file) = file else {
+        return Ok(None);
+    };
+    if file.bytes.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!("data:image/jpeg;base64,{}", base64_encode(&file.bytes))))
+}
+
+/// Build the raw Telegram location used to fetch a thumbnail. Both photos and
+/// documents (including videos and audio with embedded artwork) use
+/// upload.getFile, with the server-provided thumbnail size identifier.
+fn remote_thumbnail_location(
+    media: &Media,
+) -> Option<(tl::enums::InputFileLocation, i32)> {
+    match media {
+        Media::Photo(photo) => {
+            let tl::enums::Photo::Photo(raw) = photo.raw.photo.as_ref()? else {
+                return None;
+            };
+            let thumb_size = preferred_thumbnail_size(&raw.sizes)?;
+            let location = tl::types::InputPhotoFileLocation {
+                id: raw.id,
+                access_hash: raw.access_hash,
+                file_reference: raw.file_reference.clone(),
+                thumb_size,
+            }
+            .into();
+            Some((location, raw.dc_id))
+        }
+        Media::Document(document) => {
+            let tl::enums::Document::Document(raw) = document.raw.document.as_ref()? else {
+                return None;
+            };
+            let thumb_size = preferred_thumbnail_size(raw.thumbs.as_deref()?)?;
+            let location = tl::types::InputDocumentFileLocation {
+                id: raw.id,
+                access_hash: raw.access_hash,
+                file_reference: raw.file_reference.clone(),
+                thumb_size,
+            }
+            .into();
+            Some((location, raw.dc_id))
+        }
+        Media::Sticker(sticker) => {
+            let tl::enums::Document::Document(raw) = sticker.document.raw.document.as_ref()? else {
+                return None;
+            };
+            let thumb_size = preferred_thumbnail_size(raw.thumbs.as_deref()?)?;
+            let location = tl::types::InputDocumentFileLocation {
+                id: raw.id,
+                access_hash: raw.access_hash,
+                file_reference: raw.file_reference.clone(),
+                thumb_size,
+            }
+            .into();
+            Some((location, raw.dc_id))
+        }
+        _ => None,
+    }
+}
+
+/// Prefer a size close to the grid's display area, falling back to the largest
+/// size Telegram advertises when there is no medium preview.
+fn preferred_thumbnail_size(sizes: &[tl::enums::PhotoSize]) -> Option<String> {
+    let mut candidates: Vec<(String, i64)> = sizes
+        .iter()
+        .filter_map(|size| match size {
+            tl::enums::PhotoSize::PhotoSize(size) => {
+                Some((size.type_.clone(), i64::from(size.w) * i64::from(size.h)))
+            }
+            tl::enums::PhotoSize::PhotoSizeProgressive(size) => {
+                Some((size.type_.clone(), i64::from(size.w) * i64::from(size.h)))
+            }
+            _ => None,
+        })
+        .collect();
+    if candidates.is_empty() {
+        return None;
+    }
+    candidates.sort_by_key(|(_, area)| {
+        if *area >= 320 * 180 {
+            *area
+        } else {
+            i64::MAX - *area
+        }
+    });
+    candidates.first().map(|(size, _)| size.clone())
 }
 
 /// Inline preview bytes from a photo's size list, if any variant carries them.

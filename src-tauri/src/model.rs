@@ -199,6 +199,12 @@ pub struct Job {
     pub created_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct EnqueueResult {
+    pub jobs: Vec<Job>,
+    pub skipped_existing: u32,
+}
+
 /// Emitted on a fixed cadence (see `download::PROGRESS_INTERVAL`) rather than
 /// per chunk — §11.9. At eight workers across three files, per-chunk events
 /// would be thousands of IPC messages a second for no visible benefit.

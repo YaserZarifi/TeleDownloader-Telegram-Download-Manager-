@@ -53,7 +53,9 @@ mod concurrency;
 mod history;
 
 use super::{friendly, Telegram};
-use crate::model::{Job, JobState, ProgressBatch, ProgressEntry, Settings, EV_JOB, EV_PROGRESS};
+use crate::model::{
+    EnqueueResult, Job, JobState, ProgressBatch, ProgressEntry, Settings, EV_JOB, EV_PROGRESS,
+};
 use crate::store;
 use concurrency::WorkerTuner;
 
@@ -140,7 +142,7 @@ async fn save_manifest(dest: &Path, size: u64, done: &[u32]) -> Result<()> {
 /// `copy_auth_to_dc` is `pub(crate)`, so the engine has to do it itself.
 static DC_AUTH: OnceLock<Mutex<HashSet<i32>>> = OnceLock::new();
 
-async fn ensure_dc_auth(client: &Client, dc_id: i32) -> Result<()> {
+pub(super) async fn ensure_dc_auth(client: &Client, dc_id: i32) -> Result<()> {
     let done = DC_AUTH.get_or_init(|| Mutex::new(HashSet::new()));
     // The lock is held across the round-trip deliberately: two workers hitting
     // the same migration simultaneously should produce one import, not a race.
@@ -419,7 +421,7 @@ impl Engine {
         channel_id: i64,
         channel_title: String,
         message_ids: Vec<i32>,
-    ) -> Result<Vec<Job>> {
+    ) -> Result<EnqueueResult> {
         let account_id = self.tg.account_id().await?;
         let client = self.tg.client().await?;
         let peer = self
@@ -428,6 +430,9 @@ impl Engine {
             .await
             .ok_or_else(|| anyhow!("That channel is no longer open. Select it again."))?;
 
+        let requested_count = message_ids.len();
+        let message_ids = unique_message_ids(message_ids);
+        let duplicate_selection_count = requested_count.saturating_sub(message_ids.len()) as u32;
         let messages = client
             .get_messages_by_id(peer, &message_ids)
             .await
@@ -435,6 +440,22 @@ impl Engine {
 
         let settings = store::load_settings();
         let mut created = Vec::new();
+        let mut skipped_existing = duplicate_selection_count;
+        let completed = match history::account_dir(account_id) {
+            Ok(dir) => match history::load(&dir).await {
+                Ok(jobs) => jobs,
+                Err(error) => {
+                    log::warn!("Could not check completed downloads for duplicates: {error:#}");
+                    Vec::new()
+                }
+            },
+            Err(error) => {
+                log::warn!("Could not check completed downloads for duplicates: {error:#}");
+                Vec::new()
+            }
+        };
+        let mut seen_sources = HashSet::new();
+        let mut seen_destinations = HashSet::new();
 
         for message in messages.into_iter().flatten() {
             let Some(media) = message.media() else { continue };
@@ -448,27 +469,70 @@ impl Engine {
 
             let dest = destination(&settings, &channel_title, &name, message.date().timestamp())?;
 
-            let job = Job {
-                id: uuid::Uuid::new_v4().to_string(),
-                channel_id,
-                channel_title: channel_title.clone(),
-                message_id: message.id(),
-                name,
-                dest_path: dest.to_string_lossy().into_owned(),
-                size,
-                done: 0,
-                state: JobState::Queued,
-                speed_bps: 0,
-                eta_s: None,
-                workers: 0,
-                worker_fill: Vec::new(),
-                error: None,
-                flood_wait_until: None,
-                created_at: chrono::Utc::now().timestamp(),
+            let source = (channel_id, message.id());
+            if !seen_sources.insert(source) {
+                skipped_existing += 1;
+                continue;
+            }
+            if !seen_destinations.insert((dest.clone(), size)) {
+                skipped_existing += 1;
+                continue;
+            }
+
+            // A completed history entry identifies the exact Telegram message,
+            // including files whose final name had a collision suffix. Only
+            // suppress it while its downloaded file is still on disk.
+            let previously_downloaded = completed.iter().any(|done| {
+                (done.channel_id, done.message_id) == source
+                    && std::path::Path::new(&done.dest_path).is_file()
+            });
+            let destination_exists = match tokio::fs::metadata(&dest).await {
+                Ok(metadata) => metadata.is_file() && metadata.len() == size,
+                Err(_) => false,
             };
 
-            {
+            let job = {
                 let mut jobs = self.jobs.lock().await;
+                let destination_string = dest.to_string_lossy();
+                let already_queued = jobs.values().any(|record| {
+                    if record.account_id != account_id {
+                        return false;
+                    }
+                    let active = matches!(
+                        record.job.state,
+                        JobState::Queued | JobState::Running | JobState::Paused
+                    );
+                    let same_source = (record.job.channel_id, record.job.message_id) == source;
+                    let same_destination = record.job.dest_path == destination_string.as_ref()
+                        && record.job.size == size;
+                    (active && (same_source || same_destination))
+                        || (same_source
+                            && record.job.state == JobState::Done
+                            && std::path::Path::new(&record.job.dest_path).is_file())
+                });
+                if already_queued || previously_downloaded || destination_exists {
+                    skipped_existing += 1;
+                    continue;
+                }
+
+                let job = Job {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    channel_id,
+                    channel_title: channel_title.clone(),
+                    message_id: message.id(),
+                    name,
+                    dest_path: dest.to_string_lossy().into_owned(),
+                    size,
+                    done: 0,
+                    state: JobState::Queued,
+                    speed_bps: 0,
+                    eta_s: None,
+                    workers: 0,
+                    worker_fill: Vec::new(),
+                    error: None,
+                    flood_wait_until: None,
+                    created_at: chrono::Utc::now().timestamp(),
+                };
                 let mut order = self.order.lock().await;
                 order.push(job.id.clone());
                 jobs.insert(
@@ -484,13 +548,17 @@ impl Engine {
                         peer,
                     },
                 );
-            }
+                job
+            };
             self.emit_job(&job).await;
             created.push(job);
         }
 
         self.pump().await;
-        Ok(created)
+        Ok(EnqueueResult {
+            jobs: created,
+            skipped_existing,
+        })
     }
 
     /// Promote queued jobs into free slots, respecting `max_concurrent_jobs`.
@@ -782,6 +850,14 @@ impl Engine {
 
         let client = self.tg.client().await?;
         let dest = PathBuf::from(&job.dest_path);
+        // The file may have appeared while this job waited for a free slot
+        // (for example, the same item was queued from two windows). Treat a
+        // complete same-size destination as finished without downloading it.
+        if let Ok(metadata) = tokio::fs::metadata(&dest).await {
+            if metadata.is_file() && metadata.len() == job.size {
+                return Ok(Outcome::Complete);
+            }
+        }
         if let Some(parent) = dest.parent() {
             tokio::fs::create_dir_all(parent)
                 .await
@@ -1228,6 +1304,17 @@ fn destination(
     }
     path.push(sanitize_filename::sanitize(name));
     Ok(path)
+}
+
+/// Telegram can receive the same selected message more than once from a
+/// multiselect gesture. Keep its first occurrence and let enqueue report the
+/// rest as skipped duplicates.
+fn unique_message_ids(message_ids: Vec<i32>) -> Vec<i32> {
+    let mut seen = HashSet::new();
+    message_ids
+        .into_iter()
+        .filter(|id| seen.insert(*id))
+        .collect()
 }
 
 /// Never overwrite: an existing file with the real name is, by this engine's

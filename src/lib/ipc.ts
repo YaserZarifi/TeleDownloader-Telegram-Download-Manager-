@@ -16,6 +16,7 @@
 import type {
   AuthState,
   ChannelInfo,
+  EnqueueResult,
   Job,
   MediaFilter,
   MediaPage,
@@ -114,10 +115,14 @@ export const listMedia = (
   filter: MediaFilter
 ) => call<MediaPage>("list_media", { channelId, offsetId, limit, filter });
 
+/** Fetch a Telegram-provided preview for one visible grid tile. */
+export const getMediaThumbnail = (channelId: number, messageId: number) =>
+  call<string | null>("get_media_thumbnail", { channelId, messageId });
+
 /* ---------- downloads ---------------------------------------------------- */
 
 export const enqueueDownload = (channelId: number, messageIds: number[]) =>
-  call<Job[]>("enqueue_download", { channelId, messageIds });
+  call<EnqueueResult>("enqueue_download", { channelId, messageIds });
 
 export const pauseDownload = (jobId: string) => call<void>("pause_download", { jobId });
 export const resumeDownload = (jobId: string) => call<void>("resume_download", { jobId });

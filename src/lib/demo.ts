@@ -412,6 +412,19 @@ function msgIdAt(channelId: number, index: number): number {
   return MSG_ID_TOP - index * 3 - jitter;
 }
 
+function indexOfMessageId(channelId: number, messageId: number): number | null {
+  let lo = 0;
+  let hi = MEDIA_TOTAL;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const id = msgIdAt(channelId, mid);
+    if (id === messageId) return mid;
+    if (id > messageId) lo = mid + 1;
+    else hi = mid;
+  }
+  return null;
+}
+
 /** Same monotonic trick as ids: jitter is capped below the step. */
 function dateAt(channelId: number, index: number): number {
   const jitter = Math.floor(
@@ -625,9 +638,8 @@ function itemAt(channelId: number, index: number): MediaItem {
     size,
     date,
     duration,
-    // Photos and videos get a tiny generated SVG plate, mirroring the real
-    // backend, where the inline preview ships with the message for exactly
-    // those kinds. Documents/audio stay null and exercise the glyph fallback.
+    // Photos and videos get an inline generated preview. Other formats receive
+    // one through the same lazy thumbnail command used by the real backend.
     thumb: kind === "photo" || kind === "video" ? thumbFor(rnd, kind) : null,
   };
 }
@@ -949,12 +961,30 @@ function tick(): void {
   stopTimerIfIdle();
 }
 
-function enqueue(channelId: number, messageIds: number[]): Job[] {
+function enqueue(channelId: number, messageIds: number[]): { jobs: Job[]; skipped_existing: number } {
   const channel = channelById(channelId);
   const title = channel?.title ?? "Unknown channel";
   const created: Job[] = [];
+  let skipped_existing = 0;
+  const seen = new Set<number>();
 
   for (const messageId of messageIds) {
+    if (seen.has(messageId)) {
+      skipped_existing++;
+      continue;
+    }
+    seen.add(messageId);
+    const duplicate = [...sims.values()].some(
+      (sim) =>
+        sim.job.channel_id === channelId &&
+        sim.job.message_id === messageId &&
+        sim.job.state !== "error" &&
+        sim.job.state !== "cancelled"
+    );
+    if (duplicate) {
+      skipped_existing++;
+      continue;
+    }
     const item = itemByMessageId(channelId, messageId) ?? {
       message_id: messageId,
       seq: 0,
@@ -1010,7 +1040,7 @@ function enqueue(channelId: number, messageIds: number[]): Job[] {
   }
 
   if (created.length > 0) ensureTimer();
-  return created;
+  return { jobs: created, skipped_existing };
 }
 
 function requireSim(jobId: string): Sim {
@@ -1186,6 +1216,18 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
         argNum(args, "limit", 60),
         (known.includes(filter) ? filter : "all") as MediaFilter
       );
+    }
+
+    case "get_media_thumbnail": {
+      await sleep(90);
+      const channelId = argNum(args, "channelId");
+      const messageId = argNum(args, "messageId");
+      const index = indexOfMessageId(channelId, messageId);
+      if (index === null) return null;
+      const item = itemAt(channelId, index);
+      if (item.thumb) return item.thumb;
+      const rnd = mulberry32(mix(channelSeed(channelId), messageId, 97));
+      return thumbFor(rnd, item.kind);
     }
 
     /* ---- downloads ----------------------------------------------------- */

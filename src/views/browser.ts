@@ -23,7 +23,7 @@
  */
 
 import type { ChannelInfo, JobState, MediaFilter, MediaItem } from "../lib/types";
-import { listMedia } from "../lib/ipc";
+import { getMediaThumbnail, listMedia } from "../lib/ipc";
 import { bytes, date, ellipsize } from "../lib/format";
 import { icon, kindIcon, type IconName } from "../lib/icons";
 import { debounce, el, rafBatch, toast } from "../lib/ui";
@@ -196,6 +196,13 @@ export function createBrowser(opts: {
    *  token is stale must not touch state it no longer belongs to. */
   let token = 0;
   let dead = false;
+
+  /** Remote previews are only requested for mounted grid tiles. Keep both
+   *  successful and empty results so scrolling does not repeat Telegram calls. */
+  const thumbnailCache = new Map<string, string | null>();
+  const thumbnailRequested = new Set<string>();
+  const thumbnailQueue: Array<{ key: string; channelId: number; messageId: number }> = [];
+  let thumbnailWorkers = 0;
 
   /** Learned per-filter totals for the current channel, for the count pills. */
   const counts = new Map<MediaFilter, number>();
@@ -971,18 +978,26 @@ export function createBrowser(opts: {
       t.vId = item.message_id;
       t.node.dataset.id = String(item.message_id);
     }
+    const tileChannelId = channel?.id;
+    const thumbnailKey = tileChannelId === undefined ? "" : `${tileChannelId}:${item.message_id}`;
+    const thumbnail = item.thumb ?? (thumbnailKey ? thumbnailCache.get(thumbnailKey) ?? null : null);
+    if (thumbnailKey && !item.thumb && !thumbnailCache.has(thumbnailKey) && !thumbnailRequested.has(thumbnailKey)) {
+      thumbnailRequested.add(thumbnailKey);
+      thumbnailQueue.push({ key: thumbnailKey, channelId: tileChannelId!, messageId: item.message_id });
+      pumpThumbnails();
+    }
     if (t.vKind !== item.kind) {
       t.vKind = item.kind;
       t.node.dataset.kind = item.kind;
       t.glyph.innerHTML = kindIcon(item.kind, 26); // ours, not Telegram's
     }
-    if (t.vThumb !== item.thumb) {
-      t.vThumb = item.thumb;
-      if (item.thumb) {
+    if (t.vThumb !== thumbnail) {
+      t.vThumb = thumbnail;
+      if (thumbnail) {
         // Assigned as a property, never interpolated into markup: this string
         // came off the wire, and `img.src = …` parses it as a URL and nothing
         // else. The plate stays behind it as the decode/failure fallback.
-        t.img.src = item.thumb;
+        t.img.src = thumbnail;
         t.img.hidden = false;
       } else {
         // removeAttribute, not `src = ""`: an empty src resolves against the
@@ -1099,6 +1114,38 @@ export function createBrowser(opts: {
   }
 
   const scheduleRender = rafBatch(render);
+
+  /** Bound the number of thumbnail requests so a large visible grid does not
+   *  open hundreds of concurrent Telegram RPCs. */
+  function pumpThumbnails(): void {
+    while (!dead && thumbnailWorkers < 3 && thumbnailQueue.length > 0) {
+      const request = thumbnailQueue.shift()!;
+      const stillVisible = [...tiles.values()].some((tile) => tile.vId === request.messageId);
+      if (channel?.id !== request.channelId || !stillVisible) {
+        thumbnailRequested.delete(request.key);
+        continue;
+      }
+      thumbnailWorkers++;
+      void getMediaThumbnail(request.channelId, request.messageId)
+        .then((thumbnail) => {
+          thumbnailCache.set(request.key, thumbnail);
+          if (thumbnailCache.size > 300) {
+            const oldestKey = thumbnailCache.keys().next().value;
+            if (oldestKey !== undefined) thumbnailCache.delete(oldestKey);
+          }
+          if (channel?.id !== request.channelId) return;
+          scheduleRender();
+        })
+        .catch(() => {
+          // Keep the normal glyph fallback and allow a later paint to retry.
+          thumbnailRequested.delete(request.key);
+        })
+        .finally(() => {
+          thumbnailWorkers--;
+          pumpThumbnails();
+        });
+    }
+  }
 
   /** Drop every mounted row and tile: a change to `view` — or to the mode —
    *  invalidates index -> node. Both pools are drained regardless of the
@@ -1705,6 +1752,9 @@ export function createBrowser(opts: {
       unmountAll();
       pool.length = 0;
       tilePool.length = 0;
+      thumbnailQueue.length = 0;
+      thumbnailCache.clear();
+      thumbnailRequested.clear();
     },
   };
 }
