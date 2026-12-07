@@ -1,68 +1,87 @@
-# TeleWire
+<div align="center">
 
-[![Latest GitHub release][release-badge]][latest-release]
-[![Total release asset downloads][downloads-badge]][releases]
-[![GitHub stars][stars-badge]][stargazers]
+<img src="assets/banner.png" alt="TeleWire, the modern Telegram download manager" width="100%" />
+
+<br />
+
+[![Latest release][release-badge]][latest-release]
+[![Downloads][downloads-badge]][releases]
+[![Stars][stars-badge]][stargazers]
 [![MIT license][license-badge]](LICENSE)
+![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational?style=flat-square)
+![Built with](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-orange?style=flat-square)
 
-A desktop download manager for Telegram. It signs into your own account, lets
-you browse any chat's media history, and pulls files straight to disk over
-several parallel connections — with pause, resume, queueing, and downloads
-that survive a crash.
+**Browse any chat's media, pull files over parallel connections, and never lose progress.**
 
-**No server. No bot. No relay.** The Rust backend *is* a Telegram client, the
-same way the official desktop app is. The only two parties ever exchanging
-file bytes are Telegram's data centers and your disk.
+[**⬇️ Download**][latest-release] · [Features](#features) · [How it works](#how-downloading-works) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
-Free, open source, MIT, and there is nothing to pay for — ever.
+</div>
 
-**[Downloads for Windows and Linux x64][latest-release]** · [Contributing](CONTRIBUTING.md)
+---
 
-[release-badge]: https://img.shields.io/github/v/release/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=release
-[downloads-badge]: https://img.shields.io/github/downloads/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/total?style=flat-square&label=release%20downloads
-[stars-badge]: https://img.shields.io/github/stars/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&logo=github&label=stars
-[license-badge]: https://img.shields.io/badge/license-MIT-blue?style=flat-square
-[latest-release]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest
-[releases]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases
-[stargazers]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/stargazers
+## Why TeleWire
+
+TeleWire signs into your own Telegram account and downloads files straight to your disk. There is no server, no bot and no relay in the middle. The Rust backend is a Telegram client, the same way the official desktop app is, so the only two parties exchanging file bytes are Telegram's data centers and your machine.
+
+It is free, open source and MIT licensed. There is nothing to pay for, ever.
+
+<div align="center">
+
+| 🔒 No middleman | ⚡ Parallel speed | 💾 Crash safe | 🕵️ Zero telemetry |
+|:---:|:---:|:---:|:---:|
+| Talks to Telegram directly | Several connections per file | Resumes exactly where it stopped | No analytics, no tracking |
+
+</div>
 
 ---
 
 ## Screenshots
 
-<img width="2960" height="1990" alt="Screenshot 2026-08-02 140405" src="https://github.com/user-attachments/assets/cce502c7-e18f-4fbd-989c-09e889b8e928" />
+<div align="center">
 
+<img width="100%" alt="TeleWire main window" src="https://github.com/user-attachments/assets/cce502c7-e18f-4fbd-989c-09e889b8e928" />
+
+</div>
 
 ---
 
-## What it does
+## Features
 
 | | |
 |---|---|
-| **Every chat** | Channels, groups, bots, one-to-one chats and Saved Messages — all of them, grouped and searchable |
-| **Every file type** | Video, audio, photos and documents (mp4, mkv, pdf, zip, …), classified from MIME *and* filename |
-| **Parallel downloads** | The file is split into 512 KiB chunks pulled by several connections at once |
-| **Adaptive speed** | Worker count is tuned from measured throughput, not a fixed guess |
-| **Crash-safe resume** | Kill the app mid-transfer; relaunch resumes from exactly where it stopped |
-| **Auto-organised** | Files land in `<download root>/<chat>/<YYYY-MM>/<filename>` |
-| **Queue control** | Pause, resume, cancel and retry, with live per-connection throughput |
-| **Update notifications** | Checks GitHub for newer releases and shows the changelog before the user chooses whether to open it |
+| 💬 **Every chat** | Channels, groups, bots, one-to-one chats and Saved Messages, all grouped and searchable |
+| 🎞️ **Every file type** | Video, audio, photos and documents (mp4, mkv, pdf, zip and more), classified from MIME type and filename |
+| ⚡ **Parallel downloads** | Each file is split into 512 KiB chunks pulled by several connections at once |
+| 🧠 **Adaptive speed** | Worker count is tuned from measured throughput instead of a fixed guess |
+| 🛟 **Crash-safe resume** | Kill the app mid-transfer and it picks up from exactly where it stopped |
+| 🗂️ **Auto-organised** | Files land in `<download root>/<chat>/<YYYY-MM>/<filename>` |
+| 🎛️ **Queue control** | Pause, resume, cancel and retry, with live per-connection throughput |
+| 🔔 **Update notifications** | Checks GitHub for new releases and shows the changelog before you decide whether to open it |
 
 ---
 
 ## Install
 
-Choose a package from the [latest GitHub release][latest-release].
+Grab a package from the [latest release][latest-release].
 
-| Platform | Package |
-|---|---|
-| Windows x64 | `.exe` setup or `.msi` |
-| Debian, Ubuntu, and compatible Linux distributions (x86_64) | `.deb` |
-| Other compatible Linux distributions (x86_64) | `.AppImage` |
+| Platform | Package | Get it |
+|---|---|---|
+| 🪟 Windows x64 | `.exe` setup or `.msi` | [Download][latest-release] |
+| 🐧 Debian, Ubuntu and derivatives (x86_64) | `.deb` | [Download][latest-release] |
+| 🐧 Other Linux distributions (x86_64) | `.AppImage` | [Download][latest-release] |
 
-On Debian-based systems, install the downloaded package with
-`sudo apt install ./<downloaded-file>.deb`, replacing the placeholder with the
-filename. For the AppImage, make the downloaded file executable and run it.
+<details>
+<summary><b>Linux install commands</b></summary>
+
+<br />
+
+Debian based systems:
+
+```bash
+sudo apt install ./<downloaded-file>.deb
+```
+
+AppImage:
 
 ```bash
 chmod +x ./TeleWire_*.AppImage
@@ -70,185 +89,209 @@ chmod +x ./TeleWire_*.AppImage
 ```
 
 If the AppImage reports a FUSE error, run it with `--appimage-extract-and-run`.
-Telegram setup on Linux uses a running Secret Service keyring, such as GNOME
-Keyring or KWallet with its Secret Service interface enabled.
 
-### Prerequisites
+Telegram setup on Linux needs a running Secret Service keyring, such as GNOME Keyring or KWallet with its Secret Service interface enabled.
 
-- **Rust 1.85 or newer** — the `grammers` 0.10 crates are Rust edition 2024
-- **Node.js 18+**
-- A platform webview: **WebView2** on Windows (preinstalled on Windows 11),
-  **WebKitGTK** on Linux, **WKWebView** on macOS
+</details>
 
-For Linux source builds, install the [Tauri Linux prerequisites][tauri-prerequisites]
-and the D-Bus development headers (`libdbus-1-dev` on Ubuntu and Debian).
+<details>
+<summary><b>Windows note about WebView2Loader.dll</b></summary>
 
-For Windows x64 installers, install Visual Studio Build Tools with the
-**Desktop development with C++** workload and run
-`rustup target add x86_64-pc-windows-msvc`. The MSVC build links the WebView2
-loader into `telewire.exe`. The installers still set up the WebView2 Runtime
-when Windows needs it. MinGW-w64 can still be used for local development.
+<br />
 
-### Build
+If the v1.0 EXE installer leaves TeleWire unable to open with a missing `WebView2Loader.dll` message, uninstall that copy and use the `TeleWire_1.0.0_x64_en-US.msi` asset from the same release. The MSI ships the loader next to `telewire.exe`.
 
-```bash
-git clone https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-.git
-cd TeleDownloader-Telegram-Download-Manager-
-npm install
-npm run app          # run it
-npm run bundle:windows  # build the Windows x64 NSIS and MSI installers
-```
+</details>
 
-Use `npm run bundle:windows` for Windows x64 releases. The installers are
-written to `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/`. On Linux,
-run `npm run bundle -- --bundles deb,appimage` to write the packages under
-`src-tauri/target/release/bundle/`.
-
-Every push to `master`, including merged pull requests, builds Windows and
-Linux x64 packages in parallel on GitHub Actions. The workflow checks that
-TeleWire opens from the Windows EXE, the Linux `.deb`, and the AppImage before
-publishing all four packages together. Linux packages are built on Ubuntu
-22.04 and checked there. Compatibility can vary across distributions.
-Release builds add the workflow run number to the patch version in
-`src-tauri/tauri.conf.json` so successive installers have distinct versions.
-
-If the v1.0 EXE installer leaves TeleWire unable to open with a missing
-`WebView2Loader.dll` message, uninstall that copy and use the
-`TeleWire_1.0.0_x64_en-US.msi` asset from the same release. The MSI includes
-the loader alongside `telewire.exe`.
-
-Other scripts:
-
-```bash
-npm run dev          # frontend only, in a browser, against fixture data
-npm run build        # type-check and bundle the frontend
-```
+> [!NOTE]
+> Builds are unsigned for now, so Windows SmartScreen and macOS Gatekeeper may warn on first launch.
 
 ---
 
 ## First run
 
-Sign in with your Telegram phone number and login code, or choose **Sign in
-with QR code** and scan it in Telegram under **Settings → Devices → Link
-Desktop Device**. Enter your Telegram two-step verification password if
-prompted. TeleWire uses your account’s existing access to chats and files.
+1. Open TeleWire.
+2. Sign in with your phone number and login code, or choose **Sign in with QR code** and scan it in Telegram under **Settings → Devices → Link Desktop Device**.
+3. Enter your two-step verification password if Telegram asks for it.
 
-### Telegram credentials for builders
-
-Register the app once at <https://my.telegram.org/apps>. For a local build,
-copy the example and fill in the API ID and hash before packaging:
-
-```bash
-cp src-tauri/telewire.credentials.example src-tauri/telewire.credentials
-# fill in the two values, then
-npm run bundle:windows  # for Windows x64 releases
-```
-
-The file is gitignored. You can also pass `TELEWIRE_API_ID` and
-`TELEWIRE_API_HASH` as build environment variables. The GitHub release
-workflow reads both from repository Actions secrets. Users of those releases
-can go straight to phone or QR sign-in.
+TeleWire uses your account's existing access to chats and files. Nothing more.
 
 ---
 
 ## How downloading works
 
-1. The file's size comes from the message's media metadata.
-2. The destination is preallocated to full size as `<name>.part`.
-3. The file is divided into 512 KiB chunks. That alignment is not arbitrary —
-   Telegram requires the request length to divide 1 MiB, the offset to be a
-   multiple of 4 KiB, and a single request never to straddle a 1 MiB boundary.
-4. Several workers pull from one shared queue of chunk indices. This is the
-   work-stealing part: a slow connection simply takes fewer chunks instead of
-   holding up a statically assigned range.
-5. Adaptive mode starts with two workers when the file has enough remaining
-   chunks and the connection limit allows it. It measures the effect of each
-   extra worker, removes it if it does not help, and retries after a cooldown.
-6. A sidecar manifest records which chunks are confirmed *flushed to disk*, so
-   relaunching after a crash resumes precisely rather than restarting or
-   silently corrupting.
-7. On completion the byte count is verified, then `.part` is atomically
-   renamed. **A file with its real name on disk always means it is complete.**
+```mermaid
+flowchart LR
+    A[Message media<br/>metadata] --> B[Preallocate<br/>name.part]
+    B --> C[Split into<br/>512 KiB chunks]
+    C --> D[(Shared chunk<br/>queue)]
+    D --> E1[Worker 1]
+    D --> E2[Worker 2]
+    D --> E3[Worker N]
+    E1 --> F[Flush to disk<br/>+ manifest]
+    E2 --> F
+    E3 --> F
+    F --> G{All chunks<br/>done?}
+    G -->|yes| H[Verify size,<br/>atomic rename]
+    G -->|no| D
+```
 
-Flood-waits back off only the affected worker, for exactly as long as Telegram
-asks — the rest of the job keeps running.
+<details>
+<summary><b>The details, step by step</b></summary>
+
+<br />
+
+1. The file size comes from the message's media metadata.
+2. The destination is preallocated to full size as `<name>.part`.
+3. The file is divided into 512 KiB chunks. This is not arbitrary. Telegram requires the request length to divide 1 MiB, the offset to be a multiple of 4 KiB, and a single request never to cross a 1 MiB boundary.
+4. Several workers pull from one shared queue of chunk indices. This is work stealing: a slow connection simply takes fewer chunks instead of holding up a fixed range.
+5. Adaptive mode starts with two workers when the file has enough chunks left and the connection limit allows it. It measures what each extra worker adds, removes it if it does not help, and tries again after a cooldown.
+6. A sidecar manifest records which chunks are confirmed flushed to disk, so relaunching after a crash resumes precisely instead of restarting or quietly corrupting the file.
+7. When the transfer finishes, the byte count is verified and `.part` is atomically renamed. **A file with its real name on disk is always complete.**
+
+Flood waits only slow down the affected worker, for exactly as long as Telegram asks. The rest of the job keeps running.
+
+</details>
 
 ---
 
 ## Privacy
 
-**Zero telemetry.** This app signs into a real Telegram account, so this is a
-concrete claim rather than boilerplate — and one you can check in the source:
+**Zero telemetry.** The app signs into a real Telegram account, so this is a concrete claim and one you can check in the source.
 
-- No analytics or crash reporting. When online, update checks request only
-  public release metadata from GitHub; they send no Telegram account, file, or
-  usage data.
-- Telegram traffic happens in Rust. The user chooses whether to open a release
-  page; TeleWire does not download or install updates automatically.
-- The only network services are Telegram and GitHub's public release API.
-  Fonts are bundled into the app.
-- An API hash saved by an older TeleWire build is stored in the operating system's keychain (Windows
-  Credential Manager / macOS Keychain / Linux Secret Service), not in a config
-  file.
-- The MTProto session lives in a SQLite file in your per-user app data
-  directory, tightened to owner-only permissions. The session key is never
-  logged and never crosses into the frontend.
+- No analytics or crash reporting. When online, update checks request only public release metadata from GitHub. They send no Telegram account, file or usage data.
+- Telegram traffic happens in Rust. You choose whether to open a release page, and TeleWire never downloads or installs updates on its own.
+- The only network services involved are Telegram and GitHub's public release API. Fonts are bundled into the app.
+- An API hash saved by an older TeleWire build lives in your operating system's keychain (Windows Credential Manager, macOS Keychain or Linux Secret Service), not in a config file.
+- The MTProto session lives in a SQLite file in your per-user app data directory, locked down to owner-only permissions. The session key is never logged and never reaches the frontend.
 
 If crash or usage reporting is ever added, it will be explicit opt-in.
 
-### Security caveat, stated plainly
-
-TeleWire uses [`grammers`](https://codeberg.org/Lonami/grammers) for MTProto.
-Its maintainer states that the crypto and authentication code **has not been
-formally audited**. He uses it himself and trusts it, but recommends anyone
-deploying it somewhere security-critical review `grammers-crypto` and the auth
-portion of `grammers-mtproto` personally. Since this app handles a real
-account login, that is worth knowing before you use it.
+> [!WARNING]
+> **Security caveat, stated plainly.** TeleWire uses [`grammers`](https://codeberg.org/Lonami/grammers) for MTProto. Its maintainer states that the crypto and authentication code has not been formally audited. He uses it himself and trusts it, but recommends that anyone deploying it somewhere security-critical review `grammers-crypto` and the auth portion of `grammers-mtproto` personally. Since this app handles a real account login, it is worth knowing before you use it.
 
 ---
 
 ## Responsible use
 
-This is a general-purpose download tool, and what you point it at is your
-call. You are responsible for having the right to download and use whatever
-you access with your account — the same expectation that applies to using
-Telegram's official client.
+TeleWire is a general-purpose download tool, and what you point it at is your call. You are responsible for having the right to download and use whatever you access with your account, the same expectation that applies to Telegram's official client.
 
 ---
 
-## State of the project
+## Build from source
+
+<details>
+<summary><b>Prerequisites</b></summary>
+
+<br />
+
+- **Rust 1.85 or newer** (the `grammers` 0.10 crates use Rust edition 2024)
+- **Node.js 18+**
+- A platform webview: **WebView2** on Windows (preinstalled on Windows 11), **WebKitGTK** on Linux, **WKWebView** on macOS
+
+For Linux builds, install the [Tauri Linux prerequisites][tauri-prerequisites] and the D-Bus development headers (`libdbus-1-dev` on Ubuntu and Debian).
+
+For Windows x64 installers, install Visual Studio Build Tools with the **Desktop development with C++** workload and run `rustup target add x86_64-pc-windows-msvc`. The MSVC build links the WebView2 loader into `telewire.exe`, and the installers still set up the WebView2 Runtime when Windows needs it. MinGW-w64 works for local development.
+
+</details>
+
+```bash
+git clone https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-.git
+cd TeleDownloader-Telegram-Download-Manager-
+npm install
+npm run app              # run it
+npm run bundle:windows   # build the Windows x64 NSIS and MSI installers
+```
+
+Windows installers are written to `src-tauri/target/x86_64-pc-windows-msvc/release/bundle/`. On Linux, run `npm run bundle -- --bundles deb,appimage` and find the packages under `src-tauri/target/release/bundle/`.
+
+Other scripts:
+
+```bash
+npm run dev     # frontend only, in a browser, against fixture data
+npm run build   # type-check and bundle the frontend
+```
+
+<details>
+<summary><b>Telegram credentials for builders</b></summary>
+
+<br />
+
+Register the app once at <https://my.telegram.org/apps>. For a local build, copy the example file and fill in the API ID and hash before packaging:
+
+```bash
+cp src-tauri/telewire.credentials.example src-tauri/telewire.credentials
+# fill in the two values, then
+npm run bundle:windows
+```
+
+The file is gitignored. You can also pass `TELEWIRE_API_ID` and `TELEWIRE_API_HASH` as build environment variables. The GitHub release workflow reads both from repository Actions secrets, so people using those releases can go straight to phone or QR sign-in.
+
+</details>
+
+<details>
+<summary><b>How releases are built</b></summary>
+
+<br />
+
+Every push to `master`, including merged pull requests, builds Windows and Linux x64 packages in parallel on GitHub Actions. The workflow checks that TeleWire opens from the Windows EXE, the Linux `.deb` and the AppImage before publishing all four packages together. Linux packages are built and checked on Ubuntu 22.04, so compatibility can vary across distributions.
+
+Release builds add the workflow run number to the patch version in `src-tauri/tauri.conf.json`, so successive installers have distinct versions.
+
+</details>
+
+---
+
+## Project status
 
 | Milestone | Status |
 |---|---|
-| M1 — Phone/code/2FA login, session persists across restarts | Done, verified against a live account |
-| M2 — Paginated media browsing for real chats | Done |
-| M3 — Single-file download with progress | Done |
-| M4 — Parallel chunked downloads | Done |
-| M5 — Queue with pause / resume / cancel / retry | Done |
-| M6 — Crash resume, adaptive concurrency, auto-organised folders | Implemented; resume-after-kill not yet exercised across a full matrix of file sizes |
-| M7 — Installers for Windows / macOS / Linux | GitHub Actions builds Windows x64 and Linux x86_64 packages. The macOS target is configured and awaits build and runtime testing. |
+| **M1** Phone, code and 2FA login, session persists across restarts | ✅ Done, verified against a live account |
+| **M2** Paginated media browsing for real chats | ✅ Done |
+| **M3** Single-file download with progress | ✅ Done |
+| **M4** Parallel chunked downloads | ✅ Done |
+| **M5** Queue with pause, resume, cancel and retry | ✅ Done |
+| **M6** Crash resume, adaptive concurrency, auto-organised folders | 🟡 Implemented. Resume-after-kill has not yet been tested across a full matrix of file sizes |
+| **M7** Installers for Windows, macOS and Linux | 🟡 Windows x64 and Linux x86_64 are built by GitHub Actions. The macOS target is configured and waiting for build and runtime testing |
 
-Not yet built, and deliberately parked: cross-channel search, duplicate
-detection by file hash, a per-connection throughput graph, and CI-built signed
-installers. Update checks show GitHub release notes and leave downloading and
-installing to the user.
-
-Builds are **unsigned**, so Windows SmartScreen and macOS Gatekeeper will warn
-on first launch until code-signing certificates are set up.
+**On the roadmap:** cross-channel search, duplicate detection by file hash, a per-connection throughput graph, and CI-built signed installers.
 
 ---
 
+## Star history
+
+<div align="center">
+<a href="https://star-history.com/#YaserZarifi/TeleDownloader-Telegram-Download-Manager-&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=YaserZarifi/TeleDownloader-Telegram-Download-Manager-&type=Date&theme=dark" />
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=YaserZarifi/TeleDownloader-Telegram-Download-Manager-&type=Date" />
+    <img alt="TeleWire star history chart" src="https://api.star-history.com/svg?repos=YaserZarifi/TeleDownloader-Telegram-Download-Manager-&type=Date" width="70%" />
+  </picture>
+</a>
+</div>
+
+## Support the project
+
+If TeleWire saves you time, a ⭐ on the repo helps more people find it. Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Credits
+
+<img src="assets/logo.png" alt="TeleWire logo" width="72" align="right" />
 
 Developed by **Yaser Zarifi**.
 
-- Project repository: <https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager->
-- GitHub: <https://github.com/YaserZarifi>
-- LinkedIn: <https://www.linkedin.com/in/mohammad-yaser-zarifi/>
+[![GitHub](https://img.shields.io/badge/GitHub-YaserZarifi-181717?style=flat-square&logo=github)](https://github.com/YaserZarifi)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-Yaser%20Zarifi-0A66C2?style=flat-square&logo=linkedin)](https://www.linkedin.com/in/mohammad-yaser-zarifi/)
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Compatible with `grammers`' MIT/Apache-2.0 dual
-license.
+MIT, see [LICENSE](LICENSE). Compatible with the MIT/Apache-2.0 dual license of `grammers`.
 
+[release-badge]: https://img.shields.io/github/v/release/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=release
+[downloads-badge]: https://img.shields.io/github/downloads/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/total?style=flat-square&label=downloads
+[stars-badge]: https://img.shields.io/github/stars/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&logo=github&label=stars
+[license-badge]: https://img.shields.io/badge/license-MIT-blue?style=flat-square
+[latest-release]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest
+[releases]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases
+[stargazers]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/stargazers
 [tauri-prerequisites]: https://v2.tauri.app/start/prerequisites/#linux
