@@ -347,11 +347,11 @@ fn preferred_thumbnail_size(sizes: &[tl::enums::PhotoSize]) -> Option<String> {
     let mut candidates: Vec<(String, i64)> = sizes
         .iter()
         .filter_map(|size| match size {
-            tl::enums::PhotoSize::PhotoSize(size) => {
-                Some((size.type_.clone(), i64::from(size.w) * i64::from(size.h)))
+            tl::enums::PhotoSize::Size(size) => {
+                Some((size.r#type.clone(), i64::from(size.w) * i64::from(size.h)))
             }
-            tl::enums::PhotoSize::PhotoSizeProgressive(size) => {
-                Some((size.type_.clone(), i64::from(size.w) * i64::from(size.h)))
+            tl::enums::PhotoSize::Progressive(size) => {
+                Some((size.r#type.clone(), i64::from(size.w) * i64::from(size.h)))
             }
             _ => None,
         })
