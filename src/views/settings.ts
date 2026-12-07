@@ -106,7 +106,7 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
   const undownloadedFirst = el("input", {
     id: "undownloaded-first",
     type: "checkbox",
-    checked: draft.undownloaded_first ?? false,
+    checked: draft.undownloaded_first ?? true,
   }) as HTMLInputElement;
 
   const row = (label: string, control: HTMLElement, out: HTMLElement, hint: string) =>
@@ -152,7 +152,7 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
         undownloadedFirst,
         el("span", {}, [
           el("div", {}, "Show undownloaded files first"),
-          el("div.field-hint", {}, "Active downloads always stay at the top. When enabled, files without a completed download appear before completed files."),
+          el("div.field-hint", {}, "Queued files follow their download priority, other undownloaded files come next, and completed files go last in Library. Active progress stays in Transfers."),
         ]),
       ]),
 

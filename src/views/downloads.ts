@@ -435,10 +435,25 @@ export function createDownloads(opts: {
       let paused = 0;
       let failed = 0;
 
+      // Keep active work visible first. The backend's stable order is retained
+      // within each state, including the real priority order for queued jobs.
+      const stateRank: Record<Job["state"], number> = {
+        running: 0,
+        queued: 1,
+        paused: 2,
+        error: 3,
+        cancelled: 4,
+        done: 5,
+      };
+      const orderedJobs = jobs
+        .map((job, index) => ({ job, index }))
+        .sort((a, b) => stateRank[a.job.state] - stateRank[b.job.state] || a.index - b.index)
+        .map(({ job }) => job);
+
       // Walk the desired order and slide each node into place. Nodes already
       // in position are not touched, so focus and scroll survive.
       let prev: Node | null = null;
-      for (const job of jobs) {
+      for (const job of orderedJobs) {
         seen.add(job.id);
         if (job.state === "running") {
           running++;

@@ -111,7 +111,7 @@ export interface BrowserView {
   el: HTMLElement;
   setChannel(ch: ChannelInfo | null): void;
   /** Called when job states change so rows can show DOWNLOADING / DONE etc. */
-  setJobStates(map: Map<string, JobState>): void;
+  setJobStates(map: Map<string, JobState>, queueOrder?: Map<string, number>): void;
   setTileAspect(aspect: "poster" | "wide"): void;
   setUndownloadedFirst(enabled: boolean): void;
   destroy(): void;
@@ -218,6 +218,7 @@ export function createBrowser(opts: {
   /** Learned per-filter totals for the current channel, for the count pills. */
   const counts = new Map<MediaFilter, number>();
   let jobStates: Map<string, JobState> = new Map();
+  let jobQueueOrder: Map<string, number> = new Map();
   let undownloadedFirst = false;
   let naturalView: MediaItem[] = [];
 
@@ -845,9 +846,21 @@ export function createBrowser(opts: {
     return naturalView
       .map((item, index) => ({ item, index, state: stateOf(item) }))
       .sort((a, b) => {
+        if (!undownloadedFirst) return a.index - b.index;
         const rank = (state: string) =>
-          state === "running" ? 0 : undownloadedFirst && state !== "done" ? 1 : 2;
-        return rank(a.state) - rank(b.state) || a.index - b.index;
+          state === "queued" || state === "running" || state === "paused"
+            ? 0
+            : state === "done"
+              ? 2
+              : 1;
+        const rankDiff = rank(a.state) - rank(b.state);
+        if (rankDiff) return rankDiff;
+        if (rank(a.state) === 0) {
+          const aQueue = jobQueueOrder.get(`${channel?.id}:${a.item.message_id}`) ?? Number.MAX_SAFE_INTEGER;
+          const bQueue = jobQueueOrder.get(`${channel?.id}:${b.item.message_id}`) ?? Number.MAX_SAFE_INTEGER;
+          if (aQueue !== bQueue) return aQueue - bQueue;
+        }
+        return a.index - b.index;
       })
       .map(({ item }) => item);
   }
@@ -1990,8 +2003,9 @@ export function createBrowser(opts: {
       reset();
     },
 
-    setJobStates(map: Map<string, JobState>): void {
+    setJobStates(map: Map<string, JobState>, queueOrder?: Map<string, number>): void {
       jobStates = map;
+      jobQueueOrder = queueOrder ?? new Map();
       refreshOrder();
       render(); // status cells update even when the sort order stays the same
     },

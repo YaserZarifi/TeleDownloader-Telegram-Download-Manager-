@@ -260,7 +260,7 @@ impl<'de> Deserialize<'de> for Settings {
             #[serde(default)] organize: Option<bool>,
             #[serde(default)] folder_organization: Option<FolderOrganization>,
             #[serde(default)] tile_aspect: Option<TileAspect>,
-            #[serde(default)] undownloaded_first: bool,
+            #[serde(default)] undownloaded_first: Option<bool>,
         }
         let saved = StoredSettings::deserialize(deserializer)?;
         let defaults = Settings::default();
@@ -274,7 +274,7 @@ impl<'de> Deserialize<'de> for Settings {
                 _ => defaults.folder_organization,
             }),
             tile_aspect: saved.tile_aspect.unwrap_or_default(),
-            undownloaded_first: saved.undownloaded_first,
+            undownloaded_first: saved.undownloaded_first.unwrap_or(defaults.undownloaded_first),
         })
     }
 }
@@ -295,7 +295,7 @@ impl Default for Settings {
             adaptive: true,
             folder_organization: FolderOrganization::ByChannel,
             tile_aspect: TileAspect::Poster,
-            undownloaded_first: false,
+            undownloaded_first: true,
         }
     }
 }

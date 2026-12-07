@@ -72,6 +72,19 @@ function jobStateIndex(): Map<string, JobState> {
   return map;
 }
 
+/** Queue order is the insertion order returned by the backend. Completed
+ *  history is filtered out so Library can place queued files before other
+ *  undownloaded items. */
+function jobQueueIndex(): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const j of jobs.values()) {
+    if (j.state !== "queued" && j.state !== "running" && j.state !== "paused") continue;
+    const key = `${j.channel_id}:${j.message_id}`;
+    if (!map.has(key)) map.set(key, map.size);
+  }
+  return map;
+}
+
 /* ------------------------------------------------------------------- boot */
 
 async function boot(): Promise<void> {
@@ -322,7 +335,7 @@ async function mountShell(auth: Extract<AuthState, { stage: "ready" }>): Promise
   settings = (await guard(() => ipc.getSettings())) ?? null;
   if (settings) {
     browser.setTileAspect(settings.tile_aspect ?? "poster");
-    browser.setUndownloadedFirst(settings.undownloaded_first ?? false);
+    browser.setUndownloadedFirst(settings.undownloaded_first ?? true);
   }
   settingsBtn.addEventListener("click", () => {
     if (!settings) return;
@@ -382,7 +395,7 @@ async function mountShell(auth: Extract<AuthState, { stage: "ready" }>): Promise
     await ipc.on<Job>(ipc.EV.job, (job) => {
       jobs.set(job.id, job);
       downloads?.render([...jobs.values()]);
-      browser?.setJobStates(jobStateIndex());
+      browser?.setJobStates(jobStateIndex(), jobQueueIndex());
       applyQueueBadge();
     })
   );
@@ -713,7 +726,7 @@ function renderChannelRows(host: HTMLElement, list: ChannelInfo[]): void {
       for (const other of host.querySelectorAll(".chan")) other.removeAttribute("aria-current");
       btn.setAttribute("aria-current", "true");
       browser?.setChannel(ch);
-      browser?.setJobStates(jobStateIndex());
+      browser?.setJobStates(jobStateIndex(), jobQueueIndex());
     });
     host.append(btn);
   }
@@ -763,7 +776,7 @@ function promptChannel(host: HTMLElement, railSearch: HTMLInputElement): void {
       if (railFolderStrip) renderFolders(railFolderStrip);
       renderChannels(host);
       browser?.setChannel(ch);
-      browser?.setJobStates(jobStateIndex());
+      browser?.setJobStates(jobStateIndex(), jobQueueIndex());
     } catch (e) {
       status.textContent = "";
       go.disabled = false;
@@ -795,7 +808,7 @@ async function refreshJobs(): Promise<void> {
   jobs.clear();
   for (const [id, job] of merged) jobs.set(id, job);
   downloads?.render([...jobs.values()]);
-  browser?.setJobStates(jobStateIndex());
+  browser?.setJobStates(jobStateIndex(), jobQueueIndex());
 }
 
 async function runDownloadAction(action: () => Promise<void>): Promise<void> {
@@ -815,7 +828,7 @@ async function enqueue(channelId: number, messageIds: number[]): Promise<void> {
   // (cancel only, no pause). Events are always the fresher source.
   for (const j of created) if (!jobs.has(j.id)) jobs.set(j.id, j);
   downloads?.render([...jobs.values()]);
-  browser?.setJobStates(jobStateIndex());
+  browser?.setJobStates(jobStateIndex(), jobQueueIndex());
   if (created.length === 0 && skipped > 0) {
     toast(`Skipped ${skipped} file${skipped === 1 ? "" : "s"} already downloaded or in the queue.`, "ok");
   } else if (created.length === 0) {

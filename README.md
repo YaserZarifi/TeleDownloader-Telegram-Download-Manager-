@@ -67,7 +67,7 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 
 Grab a package from the [latest release][latest-release].
 
-The browser can switch between list and grid views. Active downloads stay at the top, and Settings can put files without a completed download ahead of completed files. Grid tile shape is configurable in Settings. Game variants show their region or language and ask you to choose before a single-file download; bulk download skips ambiguous variants and explains how to choose them individually. Multipart archives download all parts together.
+The browser can switch between list and grid views. In Library, queued files appear first in download priority order, followed by other files without a completed download, with completed files last. Live transfer progress is shown in Transfers. Grid tile shape is configurable in Settings, and the Library ordering can be changed in Settings. Game variants show their region or language and ask you to choose before a single-file download; bulk download skips ambiguous variants and explains how to choose them individually. Multipart archives download all parts together.
 
 | Platform | Package | Get it |
 |---|---|---|

@@ -730,7 +730,7 @@ const DEFAULT_SETTINGS: Settings = {
   adaptive: true,
   folder_organization: "by_channel",
   tile_aspect: "poster",
-  undownloaded_first: false,
+  undownloaded_first: true,
 };
 
 function loadSettings(): Settings {
@@ -755,7 +755,7 @@ function loadSettings(): Settings {
         ? o.folder_organization
         : o.organize === false ? "flat" : DEFAULT_SETTINGS.folder_organization,
       tile_aspect: o.tile_aspect === "wide" ? "wide" : "poster",
-      undownloaded_first: typeof o.undownloaded_first === "boolean" ? o.undownloaded_first : false,
+      undownloaded_first: typeof o.undownloaded_first === "boolean" ? o.undownloaded_first : true,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
