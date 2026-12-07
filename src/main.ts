@@ -795,8 +795,9 @@ async function runDownloadAction(action: () => Promise<void>): Promise<void> {
 }
 
 async function enqueue(channelId: number, messageIds: number[]): Promise<void> {
-  const created = await guard(() => ipc.enqueueDownload(channelId, messageIds));
-  if (!created) return;
+  const result = await guard(() => ipc.enqueueDownload(channelId, messageIds));
+  if (!result) return;
+  const { jobs: created, skipped_existing: skipped } = result;
   // Insert only what we haven't already heard about. The command's return
   // value is a snapshot taken at creation time (state "queued"), but the
   // backend starts the job and emits the "running" event before the call even
@@ -806,10 +807,14 @@ async function enqueue(channelId: number, messageIds: number[]): Promise<void> {
   for (const j of created) if (!jobs.has(j.id)) jobs.set(j.id, j);
   downloads?.render([...jobs.values()]);
   browser?.setJobStates(jobStateIndex());
-  toast(
-    created.length === 1 ? `Queued ${created[0].name}` : `Queued ${created.length} files`,
-    "ok"
-  );
+  if (created.length === 0 && skipped > 0) {
+    toast(`Skipped ${skipped} file${skipped === 1 ? "" : "s"} already downloaded or in the queue.`, "ok");
+  } else if (created.length === 0) {
+    toast("No new downloadable files found.", "ok");
+  } else {
+    const message = created.length === 1 ? `Queued ${created[0].name}` : `Queued ${created.length} files`;
+    toast(skipped > 0 ? `${message} · skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}` : message, "ok");
+  }
 }
 
 /* ------------------------------------------------------------------ utils */

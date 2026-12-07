@@ -71,7 +71,7 @@ export interface MediaItem {
   date: number;
   /** Video/audio duration in seconds, when known. */
   duration: number | null;
-  /** Tiny inline JPEG data URI, or null. Arrives with the listing — free. */
+  /** Inline JPEG data URI when available; other Telegram previews load lazily. */
   thumb: string | null;
 }
 
@@ -118,6 +118,11 @@ export interface Job {
   /** Set while Telegram has us in a flood-wait back-off. */
   flood_wait_until: number | null;
   created_at: number;
+}
+
+export interface EnqueueResult {
+  jobs: Job[];
+  skipped_existing: number;
 }
 
 /** Batched every ~400ms while anything is running. Only live jobs appear. */

@@ -14,7 +14,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::model::{
-    AuthState, ChannelInfo, Job, MediaFilter, MediaPage, QrLogin, Settings, EV_AUTH,
+    AuthState, ChannelInfo, EnqueueResult, Job, MediaFilter, MediaPage, QrLogin, Settings, EV_AUTH,
 };
 use crate::store;
 use crate::telegram::{channel, download::Engine, Telegram};
@@ -146,6 +146,25 @@ pub async fn list_media(
         .map_err(err)
 }
 
+/// Fetch a small thumbnail only when a grid tile is visible and the message
+/// did not already include an inline preview.
+#[tauri::command]
+pub async fn get_media_thumbnail(
+    state: State<'_, AppState>,
+    channel_id: i64,
+    message_id: i32,
+) -> Result<Option<String>, String> {
+    let client = state.tg.client().await.map_err(err)?;
+    let peer = state
+        .tg
+        .peer(channel_id)
+        .await
+        .ok_or_else(|| "That channel is no longer open. Select it again.".to_string())?;
+    channel::thumbnail_for_message(&client, peer, message_id)
+        .await
+        .map_err(err)
+}
+
 /* ------------------------------------------------------------- downloads */
 
 #[tauri::command]
@@ -153,7 +172,7 @@ pub async fn enqueue_download(
     state: State<'_, AppState>,
     channel_id: i64,
     message_ids: Vec<i32>,
-) -> Result<Vec<Job>, String> {
+) -> Result<EnqueueResult, String> {
     // The engine needs a channel name for the folder layout; it is cheaper to
     // look it up here than to thread it through the UI payload.
     let title = state

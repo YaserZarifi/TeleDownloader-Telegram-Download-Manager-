@@ -54,6 +54,7 @@ pub fn run() {
             commands::resolve_channel,
             commands::get_chat_photo,
             commands::list_media,
+            commands::get_media_thumbnail,
             commands::enqueue_download,
             commands::pause_download,
             commands::resume_download,
