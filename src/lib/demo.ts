@@ -730,6 +730,7 @@ const DEFAULT_SETTINGS: Settings = {
   adaptive: true,
   folder_organization: "by_channel",
   tile_aspect: "poster",
+  undownloaded_first: false,
 };
 
 function loadSettings(): Settings {
@@ -754,6 +755,7 @@ function loadSettings(): Settings {
         ? o.folder_organization
         : o.organize === false ? "flat" : DEFAULT_SETTINGS.folder_organization,
       tile_aspect: o.tile_aspect === "wide" ? "wide" : "poster",
+      undownloaded_first: typeof o.undownloaded_first === "boolean" ? o.undownloaded_first : false,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -1312,6 +1314,7 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
           ? o.folder_organization
           : o.organize === false ? "flat" : settings.folder_organization,
         tile_aspect: o.tile_aspect === "wide" ? "wide" : "poster",
+        undownloaded_first: typeof o.undownloaded_first === "boolean" ? o.undownloaded_first : settings.undownloaded_first,
       };
       settings = next;
       writeStore(local(), SETTINGS_KEY, JSON.stringify(next));

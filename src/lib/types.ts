@@ -149,4 +149,6 @@ export interface Settings {
   folder_organization: "flat" | "by_channel" | "by_file_type";
   /** Shape of media previews in grid mode. */
   tile_aspect: "poster" | "wide";
+  /** Pin files without a completed download ahead of completed files. */
+  undownloaded_first: boolean;
 }

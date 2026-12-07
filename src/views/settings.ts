@@ -103,6 +103,11 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
     el("option", { value: "wide" }, "Wide"),
   ]) as HTMLSelectElement;
   tileAspect.value = draft.tile_aspect ?? "poster";
+  const undownloadedFirst = el("input", {
+    id: "undownloaded-first",
+    type: "checkbox",
+    checked: draft.undownloaded_first ?? false,
+  }) as HTMLInputElement;
 
   const row = (label: string, control: HTMLElement, out: HTMLElement, hint: string) =>
     el("div.field", {}, [
@@ -142,6 +147,13 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
         el("label", { for: "tile-aspect" }, "Browser tile shape"),
         tileAspect,
         el("p.field-hint", {}, "Choose poster-shaped or wide previews in grid view."),
+      ]),
+      el("label.switch", {}, [
+        undownloadedFirst,
+        el("span", {}, [
+          el("div", {}, "Show undownloaded files first"),
+          el("div.field-hint", {}, "Active downloads always stay at the top. When enabled, files without a completed download appear before completed files."),
+        ]),
       ]),
 
       row(
@@ -186,6 +198,7 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
       adaptive: adaptive.checked,
       folder_organization: organization.value as Settings["folder_organization"],
       tile_aspect: tileAspect.value as Settings["tile_aspect"],
+      undownloaded_first: undownloadedFirst.checked,
     };
     save.disabled = true;
     save.textContent = "Saving…";

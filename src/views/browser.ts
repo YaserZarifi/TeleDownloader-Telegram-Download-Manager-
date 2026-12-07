@@ -113,6 +113,7 @@ export interface BrowserView {
   /** Called when job states change so rows can show DOWNLOADING / DONE etc. */
   setJobStates(map: Map<string, JobState>): void;
   setTileAspect(aspect: "poster" | "wide"): void;
+  setUndownloadedFirst(enabled: boolean): void;
   destroy(): void;
 }
 
@@ -217,6 +218,8 @@ export function createBrowser(opts: {
   /** Learned per-filter totals for the current channel, for the count pills. */
   const counts = new Map<MediaFilter, number>();
   let jobStates: Map<string, JobState> = new Map();
+  let undownloadedFirst = false;
+  let naturalView: MediaItem[] = [];
 
   const selected = new Set<number>(); // message ids
   // View index that a shift-click ranges from. Both the row body and the row
@@ -838,6 +841,30 @@ export function createBrowser(opts: {
     return jobStates.get(`${channel.id}:${item.message_id}`) ?? "";
   }
 
+  function orderedView(): MediaItem[] {
+    return naturalView
+      .map((item, index) => ({ item, index, state: stateOf(item) }))
+      .sort((a, b) => {
+        const rank = (state: string) =>
+          state === "running" ? 0 : undownloadedFirst && state !== "done" ? 1 : 2;
+        return rank(a.state) - rank(b.state) || a.index - b.index;
+      })
+      .map(({ item }) => item);
+  }
+
+  function refreshOrder(): void {
+    const next = orderedView();
+    if (next.length === view.length && next.every((item, index) => item.message_id === view[index]?.message_id)) return;
+    view = next;
+    anchor = -1;
+    focusIdx = -1;
+    unmountAll();
+    syncTail();
+    syncViewportRole();
+    syncChrome();
+    render();
+  }
+
   function rejectThumbnail(img: HTMLImageElement): void {
     img.hidden = true;
     const id = Number(img.closest("[data-id]")?.getAttribute("data-id"));
@@ -1313,7 +1340,8 @@ export function createBrowser(opts: {
     const q = query.trim().toLowerCase();
     const filtered = q ? items.filter((it) => it.name.toLowerCase().includes(q)) : items;
     const groups = groupBrowserMedia(filtered);
-    view = groups.items;
+    naturalView = groups.items;
+    view = orderedView();
     groupDownloads = groups.downloadIds;
     versionChoices = groups.versions;
     coverMessages = groups.covers;
@@ -1964,7 +1992,13 @@ export function createBrowser(opts: {
 
     setJobStates(map: Map<string, JobState>): void {
       jobStates = map;
-      render(); // paint() only rewrites the status cells that actually moved
+      refreshOrder();
+      render(); // status cells update even when the sort order stays the same
+    },
+
+    setUndownloadedFirst(enabled: boolean): void {
+      undownloadedFirst = enabled;
+      refreshOrder();
     },
 
     setTileAspect(aspect: "poster" | "wide"): void {
