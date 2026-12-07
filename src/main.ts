@@ -36,6 +36,7 @@ import { bootSkeleton, welcomeBanner } from "./views/boot";
 import { createBrowser, type BrowserView } from "./views/browser";
 import { createDownloads, type DownloadsView } from "./views/downloads";
 import { openSettings } from "./views/settings";
+import { startUpdateChecks } from "./views/update";
 
 const root = must("#root");
 
@@ -830,4 +831,4 @@ async function guard<T>(fn: () => Promise<T>): Promise<T | undefined> {
   }
 }
 
-void boot();
+void boot().finally(startUpdateChecks);

@@ -46,6 +46,7 @@ Free, open source, MIT, and there is nothing to pay for — ever.
 | **Crash-safe resume** | Kill the app mid-transfer; relaunch resumes from exactly where it stopped |
 | **Auto-organised** | Files land in `<download root>/<chat>/<YYYY-MM>/<filename>` |
 | **Queue control** | Pause, resume, cancel and retry, with live per-connection throughput |
+| **Update notifications** | Checks GitHub for newer releases and shows the changelog before the user chooses whether to open it |
 
 ---
 
@@ -179,13 +180,13 @@ asks — the rest of the job keeps running.
 **Zero telemetry.** This app signs into a real Telegram account, so this is a
 concrete claim rather than boilerplate — and one you can check in the source:
 
-- No analytics, no crash reporting, no phone-home of any kind.
-- The only network destination is Telegram's own servers. There is no update
-  check, no error collector, and no third-party endpoint.
-- All Telegram traffic happens in Rust. The webview never makes a network
-  request: it runs under a Content-Security-Policy that permits no remote
-  origin, and even the fonts are bundled into the app rather than fetched from
-  a CDN.
+- No analytics or crash reporting. When online, update checks request only
+  public release metadata from GitHub; they send no Telegram account, file, or
+  usage data.
+- Telegram traffic happens in Rust. The user chooses whether to open a release
+  page; TeleWire does not download or install updates automatically.
+- The only network services are Telegram and GitHub's public release API.
+  Fonts are bundled into the app.
 - An API hash saved by an older TeleWire build is stored in the operating system's keychain (Windows
   Credential Manager / macOS Keychain / Linux Secret Service), not in a config
   file.
@@ -228,8 +229,9 @@ Telegram's official client.
 | M7 — Installers for Windows / macOS / Linux | GitHub Actions builds Windows x64 and Linux x86_64 packages. The macOS target is configured and awaits build and runtime testing. |
 
 Not yet built, and deliberately parked: cross-channel search, duplicate
-detection by file hash, a per-connection throughput graph, CI-built signed
-installers, and the auto-updater.
+detection by file hash, a per-connection throughput graph, and CI-built signed
+installers. Update checks show GitHub release notes and leave downloading and
+installing to the user.
 
 Builds are **unsigned**, so Windows SmartScreen and macOS Gatekeeper will warn
 on first launch until code-signing certificates are set up.
