@@ -107,6 +107,14 @@ const FILTERS: ReadonlyArray<{ id: MediaFilter; label: string }> = [
   { id: "document", label: "Files" },
 ];
 
+type LibraryStatus = "not_downloaded" | "queued" | "downloaded";
+type SortKey = "seq" | "name" | "size" | "date" | "status";
+const LIBRARY_STATUSES: ReadonlyArray<{ id: LibraryStatus; label: string }> = [
+  { id: "not_downloaded", label: "Not downloaded" },
+  { id: "queued", label: "Queued" },
+  { id: "downloaded", label: "Downloaded" },
+];
+
 export interface BrowserView {
   el: HTMLElement;
   setChannel(ch: ChannelInfo | null): void;
@@ -178,6 +186,9 @@ export function createBrowser(opts: {
 
   let channel: ChannelInfo | null = null;
   let filter: MediaFilter = "all";
+  let statusFilter: LibraryStatus = "not_downloaded";
+  let sortKey: SortKey | null = null;
+  let sortDirection: "asc" | "desc" = "asc";
   let query = "";
 
   /** Everything loaded so far for (channel, filter), oldest page first. */
@@ -198,6 +209,8 @@ export function createBrowser(opts: {
   /** True once `emptyPages` hits the cap: the automatic chain has given up,
    *  but there is still history left, so this is a pause and not an answer. */
   let stalled = false;
+  let statusStalled = false;
+  let statusEmptyPages = 0;
   /** The first cursor we saw for this (channel, filter), used to estimate how
    *  far the scan has travelled. */
   let scanFrom: number | null = null;
@@ -217,6 +230,7 @@ export function createBrowser(opts: {
 
   /** Learned per-filter totals for the current channel, for the count pills. */
   const counts = new Map<MediaFilter, number>();
+  const statusCounts = new Map<LibraryStatus, number>();
   let jobStates: Map<string, JobState> = new Map();
   let jobQueueOrder: Map<string, number> = new Map();
   let undownloadedFirst = false;
@@ -269,6 +283,25 @@ export function createBrowser(opts: {
   const searchBox = el<"div">("div.search", {}, [searchInput]);
   // Trusted icon markup; the CSS positions the svg against `.search`.
   searchBox.insertAdjacentHTML("afterbegin", icon("search", 15));
+
+  const statusTabsEl = el<"div">("div.library-status-tabs", {
+    role: "tablist",
+    "aria-label": "Download status",
+  });
+  const statusPills = new Map<LibraryStatus, HTMLElement>();
+  const statusTabs = new Map<LibraryStatus, HTMLElement>();
+  for (const status of LIBRARY_STATUSES) {
+    const pill = el<"span">("span.count-pill", { text: "0" });
+    const tab = el<"button">("button.tab", {
+      type: "button",
+      role: "tab",
+      "data-status": status.id,
+      "aria-selected": String(status.id === statusFilter),
+    }, [el<"span">("span", { text: status.label }), pill]);
+    statusPills.set(status.id, pill);
+    statusTabs.set(status.id, tab);
+    statusTabsEl.append(tab);
+  }
 
   const tabsEl = el<"div">("div.tabs", { role: "tablist", "aria-label": "Media type" });
   const pills = new Map<MediaFilter, HTMLElement>();
@@ -326,6 +359,7 @@ export function createBrowser(opts: {
 
   const toolbar = el<"div">("div.toolbar", {}, [
     el<"div">("div.toolbar-title", {}, [titleEl, subEl]),
+    statusTabsEl,
     searchBox,
     tabsEl,
     viewModeEl,
@@ -349,14 +383,19 @@ export function createBrowser(opts: {
      (`.m-seq`, `.m-date`, `.m-status`) carry those classes here too, otherwise
      the head would keep eight children in a five-column grid below 720px. */
   const headCheck = el<"span">("span.m-check", {}, [selectAll]);
+  const sortButton = (key: SortKey, label: string, className = "") => el<"button">(
+    `button.manifest-sort${className ? `.${className}` : ""}`,
+    { type: "button", "data-sort-key": key, "aria-pressed": "false" },
+    [el<"span">("span", { text: label }), el<"span">("span.manifest-sort-arrow", { "aria-hidden": "true" })],
+  );
   const head = el<"div">("div.manifest-head", {}, [
     headCheck,
-    el<"span">("span.m-seq", { text: "#" }),
+    sortButton("seq", "#", "m-seq"),
     el<"span">("span", { "aria-hidden": "true" }),
-    el<"span">("span", { text: "Name" }),
-    el<"span">("span", { text: "Size" }),
-    el<"span">("span.m-date", { text: "Date" }),
-    el<"span">("span.m-status", { text: "Status" }),
+    sortButton("name", "Name"),
+    sortButton("size", "Size"),
+    sortButton("date", "Date", "m-date"),
+    sortButton("status", "Status", "m-status"),
     el<"span">("span", { "aria-hidden": "true" }),
   ]);
 
@@ -729,12 +768,33 @@ export function createBrowser(opts: {
       ]);
       return;
     }
+    if ((statusStalled || stalled) && view.length === 0 && items.length > 0) {
+      setBody(`status-stall:${statusFilter}`, () => {
+        const keep = el<"button">("button.btn", { type: "button" }, [
+          el<"span">("span", { html: icon("refresh", 15) }),
+          el<"span">("span", { text: "Keep looking" }),
+        ]);
+        keep.addEventListener("click", () => {
+          statusStalled = false;
+          statusEmptyPages = 0;
+          stalled = false;
+          emptyPages = 0;
+          void loadPage();
+        });
+        return [emptyState("search", "No matching files yet", "Checked several pages. There may be more files further back in this channel.", keep)];
+      });
+      return;
+    }
     if (view.length === 0) {
       setBody("nomatch", () => [
         emptyState(
           "search",
-          "No matching files",
-          "Nothing in the loaded pages matches that name. Clear the filter or scroll further back in history first.",
+          statusFilter === "not_downloaded" ? "No undownloaded files loaded" : statusFilter === "queued" ? "No queued files loaded" : "No downloaded files loaded",
+          query.trim()
+            ? "Nothing in the loaded pages matches that name. Clear the filter or scroll further back in history first."
+            : nextOffset === null
+              ? "There are no files in this category for the selected media type."
+              : "Looking through channel history for files in this category…",
         ),
       ]);
       return;
@@ -842,23 +902,66 @@ export function createBrowser(opts: {
     return jobStates.get(`${channel.id}:${item.message_id}`) ?? "";
   }
 
+  function statusOf(item: MediaItem): LibraryStatus {
+    const ids = groupDownloads.get(item.message_id) ?? [item.message_id];
+    const states = ids.map((id) => channel ? jobStates.get(`${channel.id}:${id}`) ?? "" : "");
+    if (states.length > 0 && states.every((state) => state === "done")) return "downloaded";
+    if (states.some((state) => state === "queued" || state === "running" || state === "paused")) return "queued";
+    return "not_downloaded";
+  }
+
+  function queuePosition(item: MediaItem): number {
+    const ids = groupDownloads.get(item.message_id) ?? [item.message_id];
+    let position = Number.MAX_SAFE_INTEGER;
+    for (const id of ids) {
+      position = Math.min(position, jobQueueOrder.get(`${channel?.id}:${id}`) ?? Number.MAX_SAFE_INTEGER);
+    }
+    return position;
+  }
+
+  function rawStatusRank(item: MediaItem): number {
+    const ids = groupDownloads.get(item.message_id) ?? [item.message_id];
+    const rank: Record<string, number> = {
+      running: 0,
+      queued: 1,
+      paused: 2,
+      error: 3,
+      cancelled: 4,
+      "": 5,
+      done: 6,
+    };
+    return Math.min(...ids.map((id) => {
+      const state = channel ? jobStates.get(`${channel.id}:${id}`) ?? "" : "";
+      return rank[state] ?? 5;
+    }));
+  }
+
   function orderedView(): MediaItem[] {
     return naturalView
-      .map((item, index) => ({ item, index, state: stateOf(item) }))
+      .map((item, index) => ({ item, index, status: statusOf(item) }))
       .sort((a, b) => {
-        if (!undownloadedFirst) return a.index - b.index;
-        const rank = (state: string) =>
-          state === "queued" || state === "running" || state === "paused"
-            ? 0
-            : state === "done"
-              ? 2
-              : 1;
-        const rankDiff = rank(a.state) - rank(b.state);
-        if (rankDiff) return rankDiff;
-        if (rank(a.state) === 0) {
-          const aQueue = jobQueueOrder.get(`${channel?.id}:${a.item.message_id}`) ?? Number.MAX_SAFE_INTEGER;
-          const bQueue = jobQueueOrder.get(`${channel?.id}:${b.item.message_id}`) ?? Number.MAX_SAFE_INTEGER;
-          if (aQueue !== bQueue) return aQueue - bQueue;
+        if (sortKey) {
+          let result = 0;
+          switch (sortKey) {
+            case "seq": result = a.item.seq - b.item.seq; break;
+            case "name": result = a.item.name.localeCompare(b.item.name, undefined, { numeric: true, sensitivity: "base" }); break;
+            case "size": result = a.item.size - b.item.size; break;
+            case "date": result = a.item.date - b.item.date; break;
+            case "status": {
+              result = rawStatusRank(a.item) - rawStatusRank(b.item);
+              if (result === 0 && a.status === "queued") result = queuePosition(a.item) - queuePosition(b.item);
+              break;
+            }
+          }
+          if (result) return sortDirection === "asc" ? result : -result;
+        } else if (undownloadedFirst) {
+          const rank: Record<LibraryStatus, number> = { queued: 0, not_downloaded: 1, downloaded: 2 };
+          const rankDiff = rank[a.status] - rank[b.status];
+          if (rankDiff) return rankDiff;
+          if (a.status === "queued") {
+            const queueDiff = queuePosition(a.item) - queuePosition(b.item);
+            if (queueDiff) return queueDiff;
+          }
         }
         return a.index - b.index;
       })
@@ -1353,11 +1456,14 @@ export function createBrowser(opts: {
     const q = query.trim().toLowerCase();
     const filtered = q ? items.filter((it) => it.name.toLowerCase().includes(q)) : items;
     const groups = groupBrowserMedia(filtered);
-    naturalView = groups.items;
-    view = orderedView();
     groupDownloads = groups.downloadIds;
     versionChoices = groups.versions;
     coverMessages = groups.covers;
+    const categorized = new Map<LibraryStatus, MediaItem[]>(LIBRARY_STATUSES.map(({ id }) => [id, []]));
+    for (const item of groups.items) categorized.get(statusOf(item))?.push(item);
+    for (const { id } of LIBRARY_STATUSES) statusCounts.set(id, categorized.get(id)?.length ?? 0);
+    naturalView = categorized.get(statusFilter) ?? [];
+    view = orderedView();
     syncTail(); // owns the canvas height: it has to cover the tail skeletons too
     syncViewportRole();
     if (focusIdx >= view.length) focusIdx = -1;
@@ -1428,6 +1534,31 @@ export function createBrowser(opts: {
       tab.setAttribute("aria-selected", String(f.id === filter));
     }
 
+    for (const status of LIBRARY_STATUSES) {
+      const pill = statusPills.get(status.id);
+      const tab = statusTabs.get(status.id);
+      if (!pill || !tab) continue;
+      const count = statusCounts.get(status.id) ?? 0;
+      pill.textContent = `${count}${nextOffset !== null ? "+" : ""}`;
+      pill.dataset.active = String(status.id === statusFilter);
+      tab.setAttribute("aria-selected", String(status.id === statusFilter));
+    }
+
+    for (const button of head.querySelectorAll<HTMLButtonElement>("[data-sort-key]")) {
+      const key = button.dataset.sortKey as SortKey;
+      const active = sortKey === key;
+      button.setAttribute("aria-pressed", String(active));
+      const arrow = button.querySelector<HTMLElement>(".manifest-sort-arrow");
+      if (arrow) arrow.textContent = active ? (sortDirection === "asc" ? "↑" : "↓") : "";
+      const label = key === "seq" ? "number" : key;
+      button.setAttribute("aria-label", active
+        ? `Sorted by ${label}, ${sortDirection === "asc" ? "ascending" : "descending"}. Click to reverse.`
+        : `Sort by ${label}`);
+      button.title = active
+        ? `Sorted ${sortDirection === "asc" ? "ascending" : "descending"}; click to reverse`
+        : `Sort by ${key === "seq" ? "number" : key}`;
+    }
+
     dlBtn.hidden = selected.size === 0;
     dlLabel.textContent = `Download ${selected.size}`;
 
@@ -1453,7 +1584,7 @@ export function createBrowser(opts: {
   async function loadPage(): Promise<void> {
     const ch = channel;
     // `nextOffset === null` is end of history: never ask again.
-    if (!ch || dead || loading || nextOffset === null) return;
+    if (!ch || dead || loading || statusStalled || nextOffset === null) return;
     const mine = token;
     const firstPage = items.length === 0;
     loading = true;
@@ -1486,11 +1617,17 @@ export function createBrowser(opts: {
       loadError = null;
       syncChrome();
       recompute();
+      if (!query.trim()) {
+        if (view.length > 0) statusEmptyPages = 0;
+        else if (nextOffset !== null && page.items.length > 0) statusEmptyPages++;
+        statusStalled = statusEmptyPages >= 4;
+      }
       // A short first page leaves no scrollbar, and the scroll-driven pager
       // would then never fire. Keep pulling until the viewport can scroll —
       // which is also what carries the empty-page walk, since a page with no
       // media leaves `items.length` where it was.
-      more = nextOffset !== null && !stalled && contentH(items.length) < viewportH + NEAR_BOTTOM;
+      const pageFillCount = query.trim() ? items.length : view.length;
+      more = nextOffset !== null && !stalled && !statusStalled && contentH(pageFillCount) < viewportH + NEAR_BOTTOM;
     } catch (e) {
       if (dead || mine !== token) return;
       loadError = msgOf(e);
@@ -1516,7 +1653,7 @@ export function createBrowser(opts: {
     // `stalled` blocks the scroll-driven pager too: with an empty list the
     // viewport is unmounted, its observed height collapses to 0, and every
     // resize would otherwise read as "near the bottom" and restart the walk.
-    if (!channel || dead || loading || stalled || nextOffset === null) return;
+    if (!channel || dead || loading || stalled || statusStalled || nextOffset === null) return;
     // Derived from the row count instead of scrollHeight so the scroll handler
     // never forces a layout. In grid mode a page of files is `columns` times
     // shorter, which is exactly why this goes through contentH(): reading the
@@ -1847,6 +1984,38 @@ export function createBrowser(opts: {
     reset();
   };
 
+  const onStatusTabs = (e: MouseEvent): void => {
+    const btn = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-status]") : null;
+    const next = btn?.dataset.status as LibraryStatus | undefined;
+    if (!next || next === statusFilter) return;
+    statusFilter = next;
+    statusStalled = false;
+    statusEmptyPages = 0;
+    stalled = false;
+    emptyPages = 0;
+    selected.clear();
+    anchor = -1;
+    focusIdx = -1;
+    viewport.scrollTop = 0;
+    recompute();
+    maybePage();
+  };
+
+  const onSort = (e: MouseEvent): void => {
+    const btn = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-sort-key]") : null;
+    const next = btn?.dataset.sortKey as SortKey | undefined;
+    if (!next) return;
+    if (sortKey === next) sortDirection = sortDirection === "asc" ? "desc" : "asc";
+    else { sortKey = next; sortDirection = "asc"; }
+    viewport.scrollTop = 0;
+    focusIdx = -1;
+    view = orderedView();
+    unmountAll();
+    syncTail();
+    syncChrome();
+    render();
+  };
+
   const onDownload = (): void => {
     enqueue([...selected], true);
   };
@@ -1947,6 +2116,8 @@ export function createBrowser(opts: {
   canvas.addEventListener("click", onClick);
   searchInput.addEventListener("input", onSearch);
   tabsEl.addEventListener("click", onTabs);
+  statusTabsEl.addEventListener("click", onStatusTabs);
+  head.addEventListener("click", onSort);
   viewModeEl.addEventListener("click", onViewMode);
   dlBtn.addEventListener("click", onDownload);
   // `change`, not `click`: it covers Space on the focused box too, and it is
@@ -1967,6 +2138,8 @@ export function createBrowser(opts: {
     loadError = null;
     emptyPages = 0;
     stalled = false;
+    statusStalled = false;
+    statusEmptyPages = 0;
     scanFrom = null;
     selected.clear();
     anchor = -1;
@@ -1995,6 +2168,7 @@ export function createBrowser(opts: {
     setChannel(ch: ChannelInfo | null): void {
       channel = ch;
       counts.clear();
+      statusCounts.clear();
       // A search phrase from the previous channel would silently hide the new
       // channel's first page.
       query = "";
@@ -2006,8 +2180,7 @@ export function createBrowser(opts: {
     setJobStates(map: Map<string, JobState>, queueOrder?: Map<string, number>): void {
       jobStates = map;
       jobQueueOrder = queueOrder ?? new Map();
-      refreshOrder();
-      render(); // status cells update even when the sort order stays the same
+      recompute(); // status changes can move a file between Library tabs
     },
 
     setUndownloadedFirst(enabled: boolean): void {

@@ -845,6 +845,19 @@ output.mono {
   background: var(--ink-800);
   color: var(--text);
 }
+.library-status-tabs {
+  display: flex;
+  flex: 0 0 100%;
+  gap: var(--s1);
+  padding: var(--s1);
+  background: var(--ink-950);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.library-status-tabs .tab {
+  flex: 1 1 0;
+  min-width: 0;
+}
 
 .count-pill {
   min-width: 18px;
@@ -1031,6 +1044,30 @@ output.mono {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.manifest-sort {
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 5px;
+  overflow: hidden;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  text-transform: inherit;
+}
+.manifest-sort:hover,
+.manifest-sort[aria-pressed="true"] {
+  color: var(--amber);
+}
+.manifest-sort-arrow {
+  flex: none;
+  font-size: 12px;
+  letter-spacing: 0;
 }
 
 .manifest-viewport {

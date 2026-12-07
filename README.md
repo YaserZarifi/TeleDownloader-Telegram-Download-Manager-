@@ -67,7 +67,7 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 
 Grab a package from the [latest release][latest-release].
 
-The browser can switch between list and grid views. In Library, queued files appear first in download priority order, followed by other files without a completed download, with completed files last. Live transfer progress is shown in Transfers. Grid tile shape is configurable in Settings, and the Library ordering can be changed in Settings. Game variants show their region or language and ask you to choose before a single-file download; bulk download skips ambiguous variants and explains how to choose them individually. Multipart archives download all parts together.
+The browser can switch between list and grid views. Library has separate Not downloaded, Queued and Downloaded tabs; the list headers sort by number, name, size, date or status. Queued files follow download priority, and live transfer progress is shown in Transfers. Grid tile shape is configurable in Settings, and the Library ordering can be changed in Settings. Game variants show their region or language and ask you to choose before a single-file download; bulk download skips ambiguous variants and explains how to choose them individually. Multipart archives download all parts together.
 
 | Platform | Package | Get it |
 |---|---|---|
