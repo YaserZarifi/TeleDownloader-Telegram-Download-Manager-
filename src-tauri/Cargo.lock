@@ -4289,6 +4289,7 @@ dependencies = [
  "grammers-tl-types",
  "keyring",
  "log",
+ "reqwest",
  "sanitize-filename",
  "serde",
  "serde_json",

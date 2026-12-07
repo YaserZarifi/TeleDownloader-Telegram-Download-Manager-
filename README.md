@@ -166,7 +166,7 @@ Flood waits only slow down the affected worker, for exactly as long as Telegram 
 
 - No analytics or crash reporting. When online, update checks request only public release metadata from GitHub. They send no Telegram account, file or usage data.
 - Telegram traffic happens in Rust. You choose whether to open a release page, and TeleWire never downloads or installs updates on its own.
-- The only network services involved are Telegram and GitHub's public release API. Fonts are bundled into the app.
+- The only network services involved are Telegram and GitHub's public release API and releases page. Fonts are bundled into the app.
 - An API hash saved by an older TeleWire build lives in your operating system's keychain (Windows Credential Manager, macOS Keychain or Linux Secret Service), not in a config file.
 - The MTProto session lives in a SQLite file in your per-user app data directory, locked down to owner-only permissions. The session key is never logged and never reaches the frontend.
 

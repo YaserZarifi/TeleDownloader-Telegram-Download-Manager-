@@ -9,6 +9,7 @@
 //! Nothing here ever returns a session key, an api_hash, or a 2FA password.
 
 use std::sync::Arc;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -27,6 +28,75 @@ pub struct AppState {
 /// `anyhow::Error` → a message the UI can show.
 fn err<E: std::fmt::Display>(e: E) -> String {
     format!("{e:#}")
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct LatestRelease {
+    pub tag_name: String,
+    pub name: Option<String>,
+    pub body: Option<String>,
+    pub html_url: String,
+}
+
+const RELEASE_API: &str = "https://api.github.com/repos/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest";
+const RELEASE_PAGE: &str = "https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest";
+
+/// Fetch release information outside the WebView. If the API host is blocked,
+/// GitHub's regular release page still redirects to the latest published tag.
+#[tauri::command]
+pub async fn get_latest_release() -> Result<LatestRelease, String> {
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("TeleWire/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(12))
+        .build()
+        .map_err(err)?;
+
+    let api_result = async {
+        let response = client
+            .get(RELEASE_API)
+            .header(reqwest::header::ACCEPT, "application/vnd.github+json")
+            .send()
+            .await
+            .map_err(err)?
+            .error_for_status()
+            .map_err(err)?;
+        response.json::<LatestRelease>().await.map_err(err)
+    }
+    .await;
+
+    if let Ok(release) = api_result {
+        if let Ok(url) = reqwest::Url::parse(&release.html_url) {
+            if url.scheme() == "https" && url.host_str() == Some("github.com") {
+                return Ok(release);
+            }
+        }
+    }
+
+    let response = client
+        .get(RELEASE_PAGE)
+        .send()
+        .await
+        .map_err(|_| "Could not reach GitHub's release API or releases page".to_owned())?
+        .error_for_status()
+        .map_err(|_| "GitHub's release API and releases page are unavailable".to_owned())?;
+    let url = response.url().clone();
+    if url.scheme() != "https" || url.host_str() != Some("github.com") {
+        return Err("GitHub redirected to an unexpected release address".to_owned());
+    }
+    let segments: Vec<_> = url.path_segments().into_iter().flatten().collect();
+    let tag_name = segments
+        .windows(2)
+        .find(|pair| pair[0] == "tag")
+        .map(|pair| pair[1])
+        .filter(|tag| !tag.is_empty())
+        .ok_or_else(|| "GitHub did not redirect to a published release".to_owned())?;
+
+    Ok(LatestRelease {
+        tag_name: tag_name.to_owned(),
+        name: None,
+        body: Some("Release notes are available on the GitHub release page.".to_owned()),
+        html_url: url.to_string(),
+    })
 }
 
 /// Push auth transitions to the UI as well as returning them, so a state change

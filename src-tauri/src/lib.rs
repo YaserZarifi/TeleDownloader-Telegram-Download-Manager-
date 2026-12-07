@@ -43,6 +43,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            commands::get_latest_release,
             commands::get_auth_state,
             commands::login_qr,
             commands::login_cancel,

@@ -1,12 +1,10 @@
 /** Checks GitHub's public release feed and lets the user choose what to do. */
 
 import { getVersion } from "@tauri-apps/api/app";
-import { isDemo, openUrl } from "../lib/ipc";
+import { getLatestRelease, isDemo, openUrl } from "../lib/ipc";
 import { icon } from "../lib/icons";
 import { el, modal, toast } from "../lib/ui";
 
-const RELEASE_API =
-  "https://api.github.com/repos/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest";
 const RELEASES_PAGE = "https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest";
 const SKIPPED_VERSION_KEY = "telewire.update.skipped-version";
 const SNOOZE_KEY = "telewire.update.snooze-until";
@@ -55,27 +53,7 @@ async function fetchLatestRelease(): Promise<UpdateInfo | null> {
 
   releaseRequest = (async () => {
     const currentVersion = await getVersion();
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 20_000);
-    let response: Response;
-    try {
-      response = await fetch(RELEASE_API, {
-        signal: controller.signal,
-        cache: "no-store",
-        headers: {
-          Accept: "application/vnd.github+json",
-        },
-      });
-    } finally {
-      window.clearTimeout(timeout);
-    }
-
-    if (!response.ok) {
-      const error = new Error(`GitHub returned ${response.status}`);
-      Object.assign(error, { status: response.status, rateLimitReset: response.headers.get("x-ratelimit-reset") });
-      throw error;
-    }
-    const release = (await response.json()) as GitHubRelease;
+    const release = (await getLatestRelease()) as GitHubRelease;
     const url = new URL(release.html_url);
     if (url.origin !== "https://github.com") throw new Error("Unexpected release URL");
 
@@ -98,25 +76,8 @@ async function fetchLatestRelease(): Promise<UpdateInfo | null> {
   }
 }
 
-function updateCheckFailure(error: unknown): string {
-  if (error instanceof Error && error.name === "AbortError") {
-    return "TeleWire’s request to GitHub timed out. Try again, or open the releases page directly.";
-  }
-  const status = error instanceof Error ? (error as Error & { status?: number }).status : undefined;
-  if (status === 403 || status === 429) {
-    const reset = Number(error instanceof Error ? (error as Error & { rateLimitReset?: string }).rateLimitReset : 0);
-    if (Number.isFinite(reset) && reset > 0) {
-      const minutes = Math.max(1, Math.ceil((reset * 1000 - Date.now()) / 60_000));
-      return `GitHub rate-limited TeleWire’s release check. Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}, or browse releases directly.`;
-    }
-    return "GitHub temporarily rate-limited TeleWire’s release check. Wait a little and try again, or browse releases directly.";
-  }
-  if (status === 404) return "GitHub did not return a published latest release for this repository.";
-  if (typeof status === "number" && status >= 500) return "GitHub’s release API is temporarily unavailable. Try again shortly.";
-  if (error instanceof TypeError) {
-    return "TeleWire could not connect to GitHub’s release API from the app. This can happen even when GitHub’s website opens in your browser.";
-  }
-  return "TeleWire could not read GitHub’s release information. Open the releases page to check manually.";
+function updateCheckFailure(_error: unknown): string {
+  return "TeleWire couldn’t reach GitHub’s update services. You can still open the releases page in your browser.";
 }
 
 function showUpdateCheckFailure(error: unknown): void {

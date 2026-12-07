@@ -138,6 +138,8 @@ export const clearFinished = () => call<void>("clear_finished");
 /* ---------- system ------------------------------------------------------- */
 
 export const getSettings = () => call<Settings>("get_settings");
+export const getLatestRelease = () =>
+  call<{ tag_name: string; name: string | null; body: string | null; html_url: string }>("get_latest_release");
 export const setSettings = (settings: Settings) => call<Settings>("set_settings", { settings });
 export const pickDirectory = () => call<string | null>("pick_directory");
 export const revealInFolder = (path: string) => call<void>("reveal_in_folder", { path });
