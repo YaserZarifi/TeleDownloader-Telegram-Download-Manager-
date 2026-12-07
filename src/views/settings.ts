@@ -12,6 +12,7 @@ import type { Settings } from "../lib/types";
 import * as ipc from "../lib/ipc";
 import { icon } from "../lib/icons";
 import { el, modal, toast } from "../lib/ui";
+import { checkForUpdates } from "./update";
 
 /** External link that opens in the OS browser, never inside the webview. */
 function extLink(label: string, url: string): HTMLElement {
@@ -25,7 +26,9 @@ function extLink(label: string, url: string): HTMLElement {
   return a;
 }
 
-function creditsBlock(): HTMLElement {
+function creditsBlock(onCheckUpdates: () => void): HTMLElement {
+  const checkUpdates = el("button.btn.btn-ghost", { type: "button" }, "Check for updates") as HTMLButtonElement;
+  checkUpdates.addEventListener("click", onCheckUpdates);
   return el("div.credits", {}, [
     el("div.eyebrow", {}, "About"),
     el("p.credit-line", {}, [
@@ -38,6 +41,7 @@ function creditsBlock(): HTMLElement {
       extLink("GitHub", "https://github.com/YaserZarifi"),
       extLink("LinkedIn", "https://www.linkedin.com/in/mohammad-yaser-zarifi/"),
     ]),
+    checkUpdates,
   ]);
 }
 
@@ -150,7 +154,10 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
       ),
     ]),
 
-    creditsBlock(),
+    creditsBlock(() => {
+      close();
+      void checkForUpdates(true);
+    }),
 
     el("div.modal-foot", {}, [cancel, save]),
   ]);

@@ -121,6 +121,8 @@ interface Row {
   check: HTMLInputElement;
   seq: HTMLElement;
   kind: HTMLElement;
+  kindGlyph: HTMLElement;
+  img: HTMLImageElement;
   name: HTMLElement;
   size: HTMLElement;
   when: HTMLElement;
@@ -129,6 +131,7 @@ interface Row {
   vIndex: number;
   vId: number;
   vKind: string;
+  vThumb: string | null;
   vName: string;
   vSize: number;
   vDate: number;
@@ -756,7 +759,16 @@ export function createBrowser(opts: {
       check,
     ]);
     const seq = el<"span">("span.m-seq", { role: "gridcell" });
-    const kind = el<"span">("span.m-kind", { role: "gridcell" });
+    const kindGlyph = el<"span">("span.m-kind-glyph");
+    const img = el<"img">("img.m-kind-img", {
+      alt: "",
+      loading: "lazy",
+      decoding: "async",
+      hidden: true,
+      draggable: "false",
+    });
+    const kind = el<"span">("span.m-kind", { role: "gridcell" }, [kindGlyph, img]);
+    img.addEventListener("error", () => { img.hidden = true; });
     const name = el<"span">("span.m-name", { role: "gridcell" });
     const size = el<"span">("span.m-size", { role: "gridcell" });
     const when = el<"span">("span.m-date", { role: "gridcell" });
@@ -777,6 +789,8 @@ export function createBrowser(opts: {
       check,
       seq,
       kind,
+      kindGlyph,
+      img,
       name,
       size,
       when,
@@ -785,6 +799,7 @@ export function createBrowser(opts: {
       vIndex: -1,
       vId: -1,
       vKind: "",
+      vThumb: "\u0000",
       vName: "",
       vSize: -1,
       vDate: -1,
@@ -824,7 +839,25 @@ export function createBrowser(opts: {
     if (r.vKind !== item.kind) {
       r.vKind = item.kind;
       r.node.dataset.kind = item.kind;
-      r.kind.innerHTML = kindIcon(item.kind, 14); // ours, not Telegram's
+      r.kindGlyph.innerHTML = kindIcon(item.kind, 14); // ours, not Telegram's
+    }
+    const tileChannelId = channel?.id;
+    const thumbnailKey = tileChannelId === undefined ? "" : `${tileChannelId}:${item.message_id}`;
+    const thumbnail = item.thumb ?? (thumbnailKey ? thumbnailCache.get(thumbnailKey) ?? null : null);
+    if (thumbnailKey && !item.thumb && !thumbnailCache.has(thumbnailKey) && !thumbnailRequested.has(thumbnailKey)) {
+      thumbnailRequested.add(thumbnailKey);
+      thumbnailQueue.push({ key: thumbnailKey, channelId: tileChannelId!, messageId: item.message_id });
+      pumpThumbnails();
+    }
+    if (r.vThumb !== thumbnail) {
+      r.vThumb = thumbnail;
+      if (thumbnail) {
+        r.img.src = thumbnail;
+        r.img.hidden = false;
+      } else {
+        r.img.removeAttribute("src");
+        r.img.hidden = true;
+      }
     }
     if (r.seq.textContent !== String(item.seq)) r.seq.textContent = String(item.seq);
     if (r.vName !== item.name) {
@@ -1120,7 +1153,9 @@ export function createBrowser(opts: {
   function pumpThumbnails(): void {
     while (!dead && thumbnailWorkers < 3 && thumbnailQueue.length > 0) {
       const request = thumbnailQueue.shift()!;
-      const stillVisible = [...tiles.values()].some((tile) => tile.vId === request.messageId);
+      const stillVisible =
+        [...tiles.values()].some((tile) => tile.vId === request.messageId) ||
+        [...mounted.values()].some((row) => row.vId === request.messageId);
       if (channel?.id !== request.channelId || !stillVisible) {
         thumbnailRequested.delete(request.key);
         continue;

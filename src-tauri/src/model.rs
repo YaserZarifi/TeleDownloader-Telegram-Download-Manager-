@@ -70,8 +70,8 @@ pub struct ChannelInfo {
     pub title: String,
     pub username: Option<String>,
     pub participants: Option<i64>,
-    /// Small inline data URI, or null. Never a remote URL — the webview is
-    /// forbidden from making network requests.
+    /// Small inline data URI, or null. Never a remote image URL, so chat
+    /// avatars cannot trigger requests to arbitrary hosts from the webview.
     pub photo: Option<String>,
     pub broadcast: bool,
     pub kind: ChatKind,

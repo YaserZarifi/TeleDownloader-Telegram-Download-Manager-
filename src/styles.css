@@ -13,8 +13,8 @@
         is set in mono and its numbering encodes real chronological position
         in the channel.
 
-   Type is bundled locally (@fontsource) — never fetched from a CDN at
-   runtime, because §12 promises no network calls other than to Telegram.
+   Type is bundled locally (@fontsource). Runtime network traffic is limited
+   to Telegram plus the public GitHub release check for update notifications.
    ========================================================================== */
 
 /* ---------- 1. Tokens --------------------------------------------------- */
@@ -1092,12 +1092,27 @@ output.mono {
 .m-kind {
   width: 26px;
   height: 26px;
+  position: relative;
+  overflow: hidden;
   border-radius: var(--r-sm);
   display: grid;
   place-items: center;
   background: var(--ink-800);
   color: var(--text-dim);
   flex: none;
+}
+.m-kind-glyph {
+  display: grid;
+  place-items: center;
+}
+.m-kind-img {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: var(--ink-800);
 }
 .media-row[data-kind="video"] .m-kind {
   color: var(--violet);
@@ -1396,6 +1411,41 @@ output.mono {
   justify-content: flex-end;
   gap: var(--s2);
   margin-top: var(--s5);
+}
+
+.update-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  color: var(--amber-hi);
+  background: var(--ink-850);
+}
+.update-notes-heading {
+  margin: 0 0 var(--s2);
+  font-size: 13px;
+}
+.update-notes {
+  max-height: min(36vh, 320px);
+  overflow: auto;
+  padding: var(--s3);
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-md);
+  background: var(--ink-950);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.update-source {
+  margin-top: var(--s3);
+}
+.update-actions {
+  flex-wrap: wrap;
 }
 
 /* ---------- 14. Login ---------------------------------------------------- */
