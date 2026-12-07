@@ -302,6 +302,45 @@ pub async fn list_jobs(state: State<'_, AppState>) -> Result<Vec<Job>, String> {
     state.engine.list().await.map_err(err)
 }
 
+/// Temporarily allow a completed, app-managed media file through Tauri's asset
+/// protocol so the built-in WebView image/video player can display it.
+#[tauri::command]
+pub async fn allow_media_preview(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    job_id: String,
+) -> Result<String, String> {
+    let job = state
+        .engine
+        .list()
+        .await
+        .map_err(err)?
+        .into_iter()
+        .find(|job| job.id == job_id)
+        .ok_or_else(|| "That download is no longer in the transfer history.".to_owned())?;
+    if job.state != crate::model::JobState::Done {
+        return Err("Finish the download before opening its media preview.".to_owned());
+    }
+    let path = std::path::Path::new(&job.dest_path);
+    let extension = path
+        .extension()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(
+        extension.as_str(),
+        "mp4" | "m4v" | "mov" | "webm" | "mkv" | "avi" | "ts" | "flv" | "wmv"
+            | "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "heic" | "avif"
+    ) {
+        return Err("This file type cannot be previewed in TeleWire.".to_owned());
+    }
+    if !path.is_file() {
+        return Err("The completed media file is no longer in its download folder.".to_owned());
+    }
+    app.asset_protocol_scope().allow_file(path).map_err(err)?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub async fn clear_finished(state: State<'_, AppState>) -> Result<(), String> {
     state.engine.clear_finished().await.map_err(err)

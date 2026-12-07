@@ -1170,8 +1170,11 @@ output.mono {
 
 .m-action {
   display: flex;
+  gap: 4px;
   justify-content: flex-end;
 }
+.m-action .btn-icon[hidden],
+.tile-thumb .btn-icon[hidden] { display: none; }
 /* Row actions appear on hover/focus but must remain reachable by keyboard,
    so they are hidden with opacity, never display:none. */
 .media-row .m-action .btn-icon {
@@ -2142,6 +2145,20 @@ output.mono {
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease);
 }
+.media-tile .tile-preview {
+  position: absolute;
+  top: var(--s1);
+  right: 34px;
+  width: 26px;
+  height: 26px;
+  background: var(--tile-scrim);
+  color: var(--text);
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.media-tile:hover .tile-preview,
+.media-tile:focus-within .tile-preview,
+.media-tile .tile-preview:focus-visible { opacity: 1; }
 .media-tile:hover .tile-dl,
 .media-tile:focus-within .tile-dl,
 .media-tile .tile-dl:focus-visible {
@@ -2200,6 +2217,30 @@ output.mono {
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
 }
+
+/* ---------- media preview ----------------------------------------------- */
+.media-preview { width: min(900px, calc(100vw - 32px)); }
+.media-preview__stage {
+  min-height: 220px;
+  max-height: min(70vh, 720px);
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--ink-950);
+}
+.media-preview__stage img,
+.media-preview__stage video {
+  display: block;
+  max-width: 100%;
+  max-height: min(68vh, 680px);
+  object-fit: contain;
+}
+.media-preview__fallback { padding: 32px; text-align: center; color: var(--text-dim); }
+.media-preview__fallback > span { color: var(--text); }
+.media-preview__note { margin: 0; padding: 8px 12px; color: var(--text-dim); font-size: 12px; }
+.media-preview__actions { display: flex; justify-content: flex-end; gap: var(--s2); margin-top: var(--s3); }
 
 /* ---- skeletons (§18, in tile form) ---- */
 

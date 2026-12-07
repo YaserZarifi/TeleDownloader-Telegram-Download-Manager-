@@ -255,17 +255,46 @@ pub async fn thumbnail_for_message(
     let Some(media) = messages.into_iter().flatten().next().and_then(|m| m.media()) else {
         return Ok(None);
     };
-    let (location, dc_id, fallback_mime) = match remote_thumbnail_location(&media) {
-        Some((location, dc_id)) => (location, dc_id, None),
-        None => match video_sample_location(&media, message_id).or_else(|| image_sample_location(&media, message_id)) {
-            Some((location, dc_id, mime)) => (location, dc_id, Some(mime)),
-            None => return Ok(None),
-        },
-    };
+    // Telegram can advertise a thumbnail whose file reference has expired or
+    // whose DC request returns a CDN redirect. Try the original image/video
+    // location next so one stale thumbnail does not hide an otherwise usable
+    // preview.
+    let mut locations = Vec::with_capacity(2);
+    if let Some((location, dc_id)) = remote_thumbnail_location(&media) {
+        locations.push((location, dc_id, None));
+    }
+    if let Some((location, dc_id, mime)) = video_sample_location(&media, message_id)
+        .or_else(|| image_sample_location(&media, message_id))
+    {
+        locations.push((location, dc_id, Some(mime)));
+    }
+
+    for (location, dc_id, fallback_mime) in locations {
+        match fetch_preview_bytes(client, location, dc_id, fallback_mime.as_deref()).await {
+            Ok(Some(preview)) => return Ok(Some(preview)),
+            Ok(None) | Err(_) => continue,
+        }
+    }
+    Ok(None)
+}
+
+async fn fetch_preview_bytes(
+    client: &Client,
+    location: tl::enums::InputFileLocation,
+    dc_id: i32,
+    fallback_mime: Option<&str>,
+) -> Result<Option<String>> {
     if dc_id > 0 {
         super::download::ensure_dc_auth(client, dc_id).await?;
     }
     let mut bytes = Vec::new();
+    let max_bytes = if fallback_mime.is_some_and(|mime| mime.starts_with("image/")) {
+        8 * 1024 * 1024
+    } else if fallback_mime.is_some() {
+        1024 * 1024
+    } else {
+        512 * 1024
+    };
     loop {
         let request = tl::functions::upload::GetFile {
             precise: false,
@@ -284,14 +313,15 @@ pub async fn thumbnail_for_message(
         if file.bytes.is_empty() { break; }
         let received = file.bytes.len();
         bytes.extend_from_slice(&file.bytes);
-        // Only video frame extraction needs the original file. Cap it at 1 MiB
-        // so opening a browser tile never turns into a full video download.
-        if fallback_mime.is_none() || received < 256 * 1024 || bytes.len() >= 1024 * 1024 { break; }
+        // Previews stay deliberately bounded: full media belongs to the
+        // download queue, while ordinary images can safely use a larger cap.
+        if received < 256 * 1024 || bytes.len() >= max_bytes { break; }
+        if fallback_mime.is_none() { break; }
     }
     if bytes.is_empty() {
         return Ok(None);
     }
-    if let Some(mime) = fallback_mime.as_deref().filter(|mime| mime.starts_with("video/")) {
+    if let Some(mime) = fallback_mime.filter(|mime| mime.starts_with("video/")) {
         return Ok(Some(format!("data:{mime};base64,{}", base64_encode(&bytes))));
     }
     let Some(mime) = image_mime(&bytes) else { return Ok(None) };
@@ -326,8 +356,10 @@ fn video_sample_location(media: &Media, message_id: i32) -> Option<(tl::enums::I
 
 fn image_sample_location(media: &Media, message_id: i32) -> Option<(tl::enums::InputFileLocation, i32, String)> {
     let Media::Document(document) = media else { return None };
-    let (name, mime, size) = describe(media, message_id)?;
-    if MediaKind::classify(&mime, &name) != MediaKind::Photo || size > 256 * 1024 { return None; }
+    let (name, mime, _) = describe(media, message_id)?;
+    // Image documents often have no separate Telegram thumbnail. Read the
+    // image itself when it is small enough to be a useful inline preview.
+    if MediaKind::classify(&mime, &name) != MediaKind::Photo { return None; }
     let tl::enums::Document::Document(raw) = document.raw.document.as_ref()? else { return None };
     let location = tl::types::InputDocumentFileLocation {
         id: raw.id,

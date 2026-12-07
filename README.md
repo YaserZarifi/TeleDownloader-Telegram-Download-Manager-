@@ -51,7 +51,7 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 |---|---|
 | 💬 **Every chat** | Channels, groups, bots, one-to-one chats and Saved Messages, all grouped and searchable |
 | 🎞️ **Every file type** | Video, audio, photos and documents (mp4, mkv, pdf, zip and more), classified from MIME type and filename |
-| 🖼️ **Media previews** | Photos and Telegram video artwork load on demand; videos without artwork get a best-effort first-frame preview from a 1 MiB sample, with a file-type fallback if decoding is unavailable |
+| 🖼️ **Media previews** | Photo and video artwork loads on demand in list and grid views. Preview controls open images and Telegram previews before download, and completed images or videos open in an in-app viewer. Missing previews have a clear fallback. |
 | 🕹️ **Game library grouping** | Nearby cover art, multipart archives and regional or language variants are grouped in the browser |
 | ⚡ **Parallel downloads** | Each file is split into 512 KiB chunks pulled by several connections at once |
 | 🧠 **Adaptive speed** | Worker count is tuned from measured throughput instead of a fixed guess |
@@ -74,6 +74,8 @@ The browser can switch between list and grid views. Grid tile shape is configura
 | 🪟 Windows x64 | `.exe` setup or `.msi` | [Download][latest-release] |
 | 🐧 Debian, Ubuntu and derivatives (x86_64) | `.deb` | [Download][latest-release] |
 | 🐧 Other Linux distributions (x86_64) | `.AppImage` | [Download][latest-release] |
+
+Image viewing and video playback use the platform WebView. The Linux AppImage bundles GStreamer media support; video codec availability in other packages depends on the system, so a particular video format may not play on every machine. TeleWire still keeps the downloaded file available in its destination folder.
 
 <details>
 <summary><b>Linux install commands</b></summary>

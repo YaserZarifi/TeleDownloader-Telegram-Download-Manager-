@@ -67,6 +67,7 @@ pub fn run() {
             commands::prioritize_download,
             commands::list_jobs,
             commands::clear_finished,
+            commands::allow_media_preview,
             commands::get_settings,
             commands::set_settings,
             commands::pick_directory,

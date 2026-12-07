@@ -119,6 +119,10 @@ export const listMedia = (
 export const getMediaThumbnail = (channelId: number, messageId: number) =>
   call<string | null>("get_media_thumbnail", { channelId, messageId });
 
+/** Temporarily grant the WebView access to one completed media file. */
+export const allowMediaPreview = (jobId: string) =>
+  call<string>("allow_media_preview", { jobId });
+
 /* ---------- downloads ---------------------------------------------------- */
 
 export const enqueueDownload = (channelId: number, messageIds: number[]) =>

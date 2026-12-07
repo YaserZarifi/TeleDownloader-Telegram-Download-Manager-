@@ -23,7 +23,7 @@
  */
 
 import type { ChannelInfo, JobState, MediaFilter, MediaItem } from "../lib/types";
-import { getMediaThumbnail, listMedia } from "../lib/ipc";
+import { allowMediaPreview, getMediaThumbnail, isDemo, listJobs, listMedia } from "../lib/ipc";
 import { bytes, date, ellipsize } from "../lib/format";
 import { icon, kindIcon, type IconName } from "../lib/icons";
 import { debounce, el, modal, rafBatch, toast } from "../lib/ui";
@@ -786,7 +786,12 @@ export function createBrowser(opts: {
       "data-dl": "",
       html: icon("download", 15),
     });
-    const action = el<"span">("span.m-action", { role: "gridcell" }, [dl]);
+    const preview = el<"button">("button.btn-icon", {
+      type: "button",
+      "data-preview": "",
+      html: icon("image", 15),
+    });
+    const action = el<"span">("span.m-action", { role: "gridcell" }, [preview, dl]);
     const node = el<"div">(
       "div.media-row",
       { role: "row", tabindex: "0", "data-selected": "false", "aria-selected": "false" },
@@ -932,14 +937,17 @@ export function createBrowser(opts: {
       r.vName = item.name;
       r.name.textContent = ellipsize(item.name, NAME_MAX);
       r.name.title = item.name;
-      const dl = r.action.firstElementChild;
-      if (dl) {
-        dl.setAttribute("aria-label", `Download ${item.name}`);
-        dl.setAttribute("title", `Download ${item.name}`);
-      }
+      const dl = r.action.querySelector<HTMLElement>("[data-dl]");
+      if (dl) { dl.setAttribute("aria-label", `Download ${item.name}`); dl.setAttribute("title", `Download ${item.name}`); }
       // The box has no visible label of its own, so it borrows the filename.
       // setAttribute, never innerHTML — this string is Telegram's.
       r.check.setAttribute("aria-label", `Select ${item.name}`);
+    }
+    const rowPreview = r.action.querySelector<HTMLElement>("[data-preview]");
+    if (rowPreview) {
+      rowPreview.hidden = item.kind !== "video" && item.kind !== "photo";
+      rowPreview.setAttribute("aria-label", `Preview ${item.name}`);
+      rowPreview.setAttribute("title", `Preview ${item.name}`);
     }
     if (r.vSize !== item.size) {
       r.vSize = item.size;
@@ -1013,7 +1021,12 @@ export function createBrowser(opts: {
       "data-dl": "",
       html: icon("download", 14), // ours, not Telegram's
     });
-    const thumb = el<"div">("div.tile-thumb", {}, [glyph, img, status, checkCell, dl]);
+    const preview = el<"button">("button.btn-icon.tile-preview", {
+      type: "button",
+      "data-preview": "",
+      html: icon("image", 14),
+    });
+    const thumb = el<"div">("div.tile-thumb", {}, [glyph, img, status, checkCell, preview, dl]);
     const name = el<"span">("span.tile-name");
     const size = el<"span">("span.tile-size.mono");
     const meta = el<"div">("div.tile-meta", {}, [name, size]);
@@ -1121,6 +1134,12 @@ export function createBrowser(opts: {
       t.dl.setAttribute("title", `Download ${item.name}`);
       // setAttribute, never innerHTML — this string is Telegram's.
       t.check.setAttribute("aria-label", `Select ${item.name}`);
+    }
+    const tilePreview = t.node.querySelector<HTMLElement>("[data-preview]");
+    if (tilePreview) {
+      tilePreview.hidden = item.kind !== "video" && item.kind !== "photo";
+      tilePreview.setAttribute("aria-label", `Preview ${item.name}`);
+      tilePreview.setAttribute("title", `Preview ${item.name}`);
     }
     if (t.vSize !== item.size) {
       t.vSize = item.size;
@@ -1506,6 +1525,66 @@ export function createBrowser(opts: {
     const close = modal(content, { labelledBy: "version-picker-title" });
   }
 
+  async function showPreview(item: MediaItem): Promise<void> {
+    if (!channel || (item.kind !== "video" && item.kind !== "photo")) return;
+    const channelId = channel.id;
+    const titleId = "media-preview-title";
+    const stage = el("div.media-preview__stage", { role: "status", "aria-live": "polite" });
+    const closeButton = el<"button">("button.btn.btn-ghost", { type: "button" }, "Close");
+    const downloadButton = el<"button">("button.btn.btn-primary", { type: "button" }, "Download file");
+    const content = el("div.media-preview", {}, [
+      el("div.modal-head", {}, [el("div.modal-title", {}, [
+        el("h2", { id: titleId }, item.name),
+        el("p.field-hint", {}, `${item.kind === "video" ? "Video" : "Image"} · ${bytes(item.size)}`),
+      ])]),
+      stage,
+      el("div.media-preview__actions", {}, [downloadButton, closeButton]),
+    ]);
+    const close = modal(content, { labelledBy: titleId });
+    closeButton.addEventListener("click", close);
+    downloadButton.addEventListener("click", () => { close(); downloadOne(item); });
+
+    const showFallback = (message: string): void => {
+      stage.replaceChildren(el("div.media-preview__fallback", {}, [
+        el("span", { html: kindIcon(item.kind, 30) }),
+        el("p", {}, message),
+      ]));
+    };
+
+    try {
+      if (!isDemo()) {
+        const job = (await listJobs()).find((candidate) =>
+          candidate.channel_id === channelId && candidate.message_id === item.message_id && candidate.state === "done"
+        );
+        if (job) {
+          const path = await allowMediaPreview(job.id);
+          const { convertFileSrc } = await import("@tauri-apps/api/core");
+          const src = convertFileSrc(path);
+          const media = item.kind === "video"
+            ? el<"video">("video", { controls: true, playsinline: true, preload: "metadata", src })
+            : el<"img">("img", { alt: item.name, src });
+          media.addEventListener("error", () => showFallback("This file could not be decoded by the media support available on this system."), { once: true });
+          stage.replaceChildren(media);
+          return;
+        }
+      }
+
+      let preview = item.thumb ?? thumbnailCache.get(`${channelId}:${item.message_id}`) ?? null;
+      if (!preview) preview = await getMediaThumbnail(channelId, item.message_id);
+      if (item.kind === "video" && preview?.startsWith("data:video/")) preview = await firstVideoFrame(preview);
+      if (preview) {
+        const image = el<"img">("img", { alt: `${item.name} preview`, src: preview });
+        image.addEventListener("error", () => showFallback("Telegram’s preview could not be decoded. Download the file to view it here."), { once: true });
+        stage.replaceChildren(image);
+        if (item.kind === "video") stage.append(el("p.media-preview__note", {}, "This is a preview image. Download the video to play it here."));
+      } else {
+        showFallback("Telegram did not provide a preview for this file. Download it to view it here.");
+      }
+    } catch {
+      showFallback("A preview is unavailable right now. Download the file to view it here.");
+    }
+  }
+
   function selectOnly(index: number): void {
     const item = view[index];
     if (!item) return;
@@ -1593,6 +1672,12 @@ export function createBrowser(opts: {
     if (e.target instanceof Element && e.target.closest("[data-dl]")) {
       e.stopPropagation();
       downloadOne(item);
+      return;
+    }
+
+    if (e.target instanceof Element && e.target.closest("[data-preview]")) {
+      e.stopPropagation();
+      void showPreview(item);
       return;
     }
 
