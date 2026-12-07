@@ -271,7 +271,7 @@ pub async fn thumbnail_for_message(
             precise: false,
             cdn_supported: false,
             location: location.clone(),
-            offset: bytes.len() as i32,
+            offset: bytes.len() as i64,
             limit: 256 * 1024,
         };
         let file = if dc_id > 0 {
