@@ -145,6 +145,8 @@ export interface Settings {
   max_concurrent_jobs: number;
   /** Let the controller tune worker count from measured throughput. */
   adaptive: boolean;
-  /** Group downloads into <channel>/<YYYY-MM>/ subfolders. */
-  organize: boolean;
+  /** Destination folder layout. */
+  folder_organization: "flat" | "by_channel" | "by_file_type";
+  /** Shape of media previews in grid mode. */
+  tile_aspect: "poster" | "wide";
 }

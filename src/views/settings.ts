@@ -92,7 +92,17 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
   jobs.addEventListener("input", () => (jobsOut.textContent = jobs.value));
 
   const adaptive = el("input", { type: "checkbox", checked: draft.adaptive }) as HTMLInputElement;
-  const organize = el("input", { type: "checkbox", checked: draft.organize }) as HTMLInputElement;
+  const organization = el("select#folder-organization", {}, [
+    el("option", { value: "flat" }, "Flat destination"),
+    el("option", { value: "by_channel" }, "Organised by channel"),
+    el("option", { value: "by_file_type" }, "Organised by file type"),
+  ]) as HTMLSelectElement;
+  organization.value = draft.folder_organization ?? "by_channel";
+  const tileAspect = el("select#tile-aspect", {}, [
+    el("option", { value: "poster" }, "Poster shaped"),
+    el("option", { value: "wide" }, "Wide"),
+  ]) as HTMLSelectElement;
+  tileAspect.value = draft.tile_aspect ?? "poster";
 
   const row = (label: string, control: HTMLElement, out: HTMLElement, hint: string) =>
     el("div.field", {}, [
@@ -120,15 +130,18 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
       el("div.field", {}, [
         el("label", { for: "dl-root" }, "Download folder"),
         el("div", { style: "display:flex; gap:8px" }, [rootPath, browse]),
-        el("p.field-hint", {}, "Files land here, grouped by channel and month when organising is on."),
+        el("p.field-hint", {}, "Choose how downloaded files are arranged below this folder."),
       ]),
 
-      el("label.switch", {}, [
-        organize,
-        el("span", {}, [
-          el("div", {}, "Organise into folders"),
-          el("div.field-hint", {}, "<channel>/<year>-<month>/<filename> instead of one flat pile."),
-        ]),
+      el("div.field", {}, [
+        el("label", { for: "folder-organization" }, "Organise downloads"),
+        organization,
+        el("p.field-hint", {}, "Flat keeps files in one folder. Channel adds channel and month folders. File type sorts into Videos, Audio, Images and Documents."),
+      ]),
+      el("div.field", {}, [
+        el("label", { for: "tile-aspect" }, "Browser tile shape"),
+        tileAspect,
+        el("p.field-hint", {}, "Choose poster-shaped or wide previews in grid view."),
       ]),
 
       row(
@@ -171,7 +184,8 @@ export function openSettings(current: Settings, onSaved: (next: Settings) => voi
       max_workers: Number(workers.value),
       max_concurrent_jobs: Number(jobs.value),
       adaptive: adaptive.checked,
-      organize: organize.checked,
+      folder_organization: organization.value as Settings["folder_organization"],
+      tile_aspect: tileAspect.value as Settings["tile_aspect"],
     };
     save.disabled = true;
     save.textContent = "Saving…";

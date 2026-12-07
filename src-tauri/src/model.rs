@@ -226,13 +226,54 @@ pub struct ProgressBatch {
 
 /* -------------------------------------------------------------- settings */
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Settings {
     pub download_root: String,
     pub max_workers: u32,
     pub max_concurrent_jobs: u32,
     pub adaptive: bool,
-    pub organize: bool,
+    pub folder_organization: FolderOrganization,
+    pub tile_aspect: TileAspect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FolderOrganization { Flat, ByChannel, ByFileType }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TileAspect { Poster, Wide }
+
+impl Default for TileAspect { fn default() -> Self { Self::Poster } }
+
+// `organize` was the persisted boolean used by earlier releases. Keep reading
+// it so upgrades preserve the user's existing folder layout.
+impl<'de> Deserialize<'de> for Settings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct StoredSettings {
+            #[serde(default)] download_root: Option<String>,
+            #[serde(default)] max_workers: Option<u32>,
+            #[serde(default)] max_concurrent_jobs: Option<u32>,
+            #[serde(default)] adaptive: Option<bool>,
+            #[serde(default)] organize: Option<bool>,
+            #[serde(default)] folder_organization: Option<FolderOrganization>,
+            #[serde(default)] tile_aspect: Option<TileAspect>,
+        }
+        let saved = StoredSettings::deserialize(deserializer)?;
+        let defaults = Settings::default();
+        Ok(Settings {
+            download_root: saved.download_root.unwrap_or(defaults.download_root),
+            max_workers: saved.max_workers.unwrap_or(defaults.max_workers),
+            max_concurrent_jobs: saved.max_concurrent_jobs.unwrap_or(defaults.max_concurrent_jobs),
+            adaptive: saved.adaptive.unwrap_or(defaults.adaptive),
+            folder_organization: saved.folder_organization.unwrap_or_else(|| match saved.organize {
+                Some(false) => FolderOrganization::Flat,
+                _ => defaults.folder_organization,
+            }),
+            tile_aspect: saved.tile_aspect.unwrap_or_default(),
+        })
+    }
 }
 
 impl Default for Settings {
@@ -249,7 +290,8 @@ impl Default for Settings {
             max_workers: 8,
             max_concurrent_jobs: 3,
             adaptive: true,
-            organize: true,
+            folder_organization: FolderOrganization::ByChannel,
+            tile_aspect: TileAspect::Poster,
         }
     }
 }
@@ -265,6 +307,29 @@ impl Settings {
             self.download_root = Self::default().download_root;
         }
         self
+    }
+}
+
+#[cfg(test)]
+mod settings_migration_tests {
+    use super::{FolderOrganization, Settings, TileAspect};
+
+    #[test]
+    fn migrates_legacy_organize_values() {
+        let base = r#"{"download_root":"/tmp/dl","max_workers":4,"max_concurrent_jobs":2,"adaptive":true,"organize":false}"#;
+        let old_flat: Settings = serde_json::from_str(base).unwrap();
+        assert_eq!(old_flat.folder_organization, FolderOrganization::Flat);
+        let old_organized: Settings = serde_json::from_str(&base.replace("false", "true")).unwrap();
+        assert_eq!(old_organized.folder_organization, FolderOrganization::ByChannel);
+        assert_eq!(old_flat.tile_aspect, TileAspect::Poster);
+    }
+
+    #[test]
+    fn reads_new_preferences() {
+        let json = r#"{"download_root":"/tmp/dl","max_workers":4,"max_concurrent_jobs":2,"adaptive":true,"folder_organization":"by_file_type","tile_aspect":"wide"}"#;
+        let settings: Settings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.folder_organization, FolderOrganization::ByFileType);
+        assert_eq!(settings.tile_aspect, TileAspect::Wide);
     }
 }
 

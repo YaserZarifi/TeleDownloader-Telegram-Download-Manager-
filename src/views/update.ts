@@ -7,6 +7,7 @@ import { el, modal, toast } from "../lib/ui";
 
 const RELEASE_API =
   "https://api.github.com/repos/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest";
+const RELEASES_PAGE = "https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest";
 const SKIPPED_VERSION_KEY = "telewire.update.skipped-version";
 const SNOOZE_KEY = "telewire.update.snooze-until";
 const SESSION_PREFIX = "telewire.update.prompted.";
@@ -55,17 +56,25 @@ async function fetchLatestRelease(): Promise<UpdateInfo | null> {
   releaseRequest = (async () => {
     const currentVersion = await getVersion();
     const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 8_000);
+    const timeout = window.setTimeout(() => controller.abort(), 20_000);
     let response: Response;
     try {
       response = await fetch(RELEASE_API, {
         signal: controller.signal,
+        cache: "no-store",
+        headers: {
+          Accept: "application/vnd.github+json",
+        },
       });
     } finally {
       window.clearTimeout(timeout);
     }
 
-    if (!response.ok) throw new Error(`GitHub returned ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(`GitHub returned ${response.status}`);
+      Object.assign(error, { status: response.status, rateLimitReset: response.headers.get("x-ratelimit-reset") });
+      throw error;
+    }
     const release = (await response.json()) as GitHubRelease;
     const url = new URL(release.html_url);
     if (url.origin !== "https://github.com") throw new Error("Unexpected release URL");
@@ -87,6 +96,53 @@ async function fetchLatestRelease(): Promise<UpdateInfo | null> {
   } finally {
     releaseRequest = null;
   }
+}
+
+function updateCheckFailure(error: unknown): string {
+  if (error instanceof Error && error.name === "AbortError") {
+    return "TeleWire’s request to GitHub timed out. Try again, or open the releases page directly.";
+  }
+  const status = error instanceof Error ? (error as Error & { status?: number }).status : undefined;
+  if (status === 403 || status === 429) {
+    const reset = Number(error instanceof Error ? (error as Error & { rateLimitReset?: string }).rateLimitReset : 0);
+    if (Number.isFinite(reset) && reset > 0) {
+      const minutes = Math.max(1, Math.ceil((reset * 1000 - Date.now()) / 60_000));
+      return `GitHub rate-limited TeleWire’s release check. Try again in about ${minutes} minute${minutes === 1 ? "" : "s"}, or browse releases directly.`;
+    }
+    return "GitHub temporarily rate-limited TeleWire’s release check. Wait a little and try again, or browse releases directly.";
+  }
+  if (status === 404) return "GitHub did not return a published latest release for this repository.";
+  if (typeof status === "number" && status >= 500) return "GitHub’s release API is temporarily unavailable. Try again shortly.";
+  if (error instanceof TypeError) {
+    return "TeleWire could not connect to GitHub’s release API from the app. This can happen even when GitHub’s website opens in your browser.";
+  }
+  return "TeleWire could not read GitHub’s release information. Open the releases page to check manually.";
+}
+
+function showUpdateCheckFailure(error: unknown): void {
+  const open = el("button.btn.btn-primary", { type: "button" }, "Open GitHub releases") as HTMLButtonElement;
+  const closeButton = el("button.btn.btn-ghost", { type: "button" }, "Close") as HTMLButtonElement;
+  const retry = el("button.btn.btn-ghost", { type: "button" }, "Try again") as HTMLButtonElement;
+  const body = el("div", {}, [
+    el("div.modal-head", {}, [
+      el("span.update-icon", { html: icon("alert", 20) }),
+      el("div.modal-title", {}, [
+        el("h2", { id: "update-check-error-title" }, "Couldn’t check for updates"),
+        el("p.field-hint", {}, updateCheckFailure(error)),
+      ]),
+    ]),
+    el("div.modal-foot.update-actions", {}, [closeButton, retry, open]),
+  ]);
+  const close = modal(body, { labelledBy: "update-check-error-title" });
+  closeButton.addEventListener("click", close);
+  retry.addEventListener("click", () => {
+    close();
+    void checkForUpdates(true);
+  });
+  open.addEventListener("click", () => {
+    close();
+    void openUrl(RELEASES_PAGE).catch(() => toast("Couldn’t open the GitHub releases page.", "error"));
+  });
 }
 
 function showUpdate(update: UpdateInfo): void {
@@ -166,8 +222,8 @@ export async function checkForUpdates(manual = false): Promise<void> {
     if (!manual && Date.now() < Number(localStorage.getItem(SNOOZE_KEY) ?? 0)) return;
     if (!manual && sessionStorage.getItem(`${SESSION_PREFIX}${update.version}`)) return;
     showUpdate(update);
-  } catch {
-    if (manual) toast("Couldn’t check GitHub for updates. Check your connection and try again.", "error");
+  } catch (error) {
+    if (manual) showUpdateCheckFailure(error);
   }
 }
 

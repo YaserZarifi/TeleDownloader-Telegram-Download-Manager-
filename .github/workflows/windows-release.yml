@@ -62,6 +62,12 @@ jobs:
           TELEWIRE_API_ID: ${{ secrets.TELEWIRE_API_ID }}
           TELEWIRE_API_HASH: ${{ secrets.TELEWIRE_API_HASH }}
         run: |
+          # Keep source and home-directory paths out of compiler debug data.
+          # Rust applies these mappings to diagnostics and embedded paths too.
+          $workspace = $env:GITHUB_WORKSPACE.Replace('\', '/')
+          $userProfile = $env:USERPROFILE.Replace('\', '/')
+          $runnerTemp = $env:RUNNER_TEMP.Replace('\', '/')
+          $env:RUSTFLAGS = "--remap-path-prefix=$workspace=/telewire --remap-path-prefix=$userProfile=/user --remap-path-prefix=$runnerTemp=/tmp"
           $version = $env:RELEASE_VERSION
           $overlay = Join-Path $env:RUNNER_TEMP 'telewire-release.json'
           @{ version = $version } | ConvertTo-Json | Set-Content -LiteralPath $overlay

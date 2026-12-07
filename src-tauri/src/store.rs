@@ -47,6 +47,10 @@ fn settings_path() -> Result<PathBuf> {
     Ok(data_dir()?.join("settings.json"))
 }
 
+pub fn download_queue_path(account_id: i64) -> Result<PathBuf> {
+    Ok(data_dir()?.join(format!("downloads-{account_id}.json")))
+}
+
 /// Best-effort owner-only permissions (§10). On Unix this is a real chmod; on
 /// Windows the containing per-user AppData directory already carries an ACL
 /// that excludes other users, and tightening the file further would require

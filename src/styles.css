@@ -2046,6 +2046,16 @@ output.mono {
   background: var(--ink-800);
   border-color: var(--line-strong);
 }
+.version-choice-list {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.version-choice {
+  justify-content: flex-start;
+  min-height: 42px;
+  text-align: left;
+}
 /* Reads the same as .media-row[data-selected]: a cyan edge on a raised
    surface. The row marks its leading edge because it has one; a tile has four,
    so the whole border carries it. */

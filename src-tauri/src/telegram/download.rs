@@ -54,7 +54,7 @@ mod history;
 
 use super::{friendly, Telegram};
 use crate::model::{
-    EnqueueResult, Job, JobState, ProgressBatch, ProgressEntry, Settings, EV_JOB, EV_PROGRESS,
+    EnqueueResult, FolderOrganization, Job, JobState, ProgressBatch, ProgressEntry, Settings, EV_JOB, EV_PROGRESS,
 };
 use crate::store;
 use concurrency::WorkerTuner;
@@ -217,6 +217,17 @@ struct Record {
     peer: PeerRef,
 }
 
+fn persistable_job(job: &Job) -> Option<Job> {
+    if matches!(job.state, JobState::Cancelled | JobState::Done) { return None; }
+    let mut saved = job.clone();
+    saved.state = JobState::Paused;
+    saved.speed_bps = 0;
+    saved.eta_s = None;
+    saved.workers = 0;
+    saved.worker_fill.clear();
+    Some(saved)
+}
+
 /* ---------------------------------------------------------------- engine */
 
 pub struct Engine {
@@ -228,6 +239,8 @@ pub struct Engine {
     history_lock: Mutex<()>,
     /// Insertion order, so the queue renders and promotes deterministically.
     order: Mutex<Vec<String>>,
+    restored_accounts: Mutex<HashSet<i64>>,
+    queue_lock: Mutex<()>,
     /// Nudges the scheduler to look for promotable work.
     ///
     /// Scheduling is a separate task rather than a direct call because the
@@ -248,6 +261,8 @@ impl Engine {
             jobs: Mutex::new(HashMap::new()),
             history_lock: Mutex::new(()),
             order: Mutex::new(Vec::new()),
+            restored_accounts: Mutex::new(HashSet::new()),
+            queue_lock: Mutex::new(()),
             wake,
         });
 
@@ -279,6 +294,7 @@ impl Engine {
 
     pub async fn list(&self) -> Result<Vec<Job>> {
         let account_id = self.tg.account_id().await?;
+        self.restore_queue(account_id).await;
         let _history = self.history_lock.lock().await;
         let mut completed = match history::account_dir(account_id) {
             Ok(dir) => history::load(&dir).await,
@@ -301,6 +317,108 @@ impl Engine {
         Ok(completed)
     }
 
+    async fn restore_queue(&self, account_id: i64) {
+        if self.restored_accounts.lock().await.contains(&account_id) { return; }
+        let path = match store::download_queue_path(account_id) {
+            Ok(path) => path,
+            Err(error) => { log::warn!("Could not locate saved download queue: {error:#}"); return; }
+        };
+        let backup = path.with_extension("json.bak");
+        let source = if tokio::fs::metadata(&path).await.is_ok() { &path } else { &backup };
+        let saved_bytes = match tokio::fs::read(source).await {
+            Ok(bytes) => Some(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => { log::warn!("Could not read saved download queue: {error}"); return; }
+        };
+        let jobs: Vec<Job> = match saved_bytes {
+            Some(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(jobs) => jobs,
+                Err(primary_error) if source == &path => {
+                    match tokio::fs::read(&backup).await.ok().and_then(|data| serde_json::from_slice(&data).ok()) {
+                        Some(jobs) => jobs,
+                        None => { log::warn!("Ignoring invalid saved download queue and backup: {primary_error}"); return; }
+                    }
+                }
+                Err(error) => { log::warn!("Ignoring invalid saved download queue: {error}"); return; }
+            },
+            None => Vec::new(),
+        };
+        let mut peer_missing = false;
+        for mut job in jobs {
+            if matches!(job.state, JobState::Cancelled | JobState::Done) { continue; }
+            let Some(peer) = self.tg.peer(job.channel_id).await else { peer_missing = true; continue; };
+            job.state = JobState::Paused;
+            job.speed_bps = 0;
+            job.eta_s = None;
+            job.workers = 0;
+            job.worker_fill.clear();
+            let mut all = self.jobs.lock().await;
+            if all.contains_key(&job.id) { continue; }
+            self.order.lock().await.push(job.id.clone());
+            all.insert(job.id.clone(), Record {
+                job, account_id,
+                control: Arc::new(Control { paused: AtomicBool::new(true), cancelled: AtomicBool::new(false) }),
+                live: None, peer,
+            });
+        }
+        if !peer_missing { self.restored_accounts.lock().await.insert(account_id); }
+        if !peer_missing { self.persist_queue(account_id).await; }
+    }
+
+    async fn persist_queue(&self, account_id: i64) {
+        let _queue_guard = self.queue_lock.lock().await;
+        let path = match store::download_queue_path(account_id) {
+            Ok(path) => path,
+            Err(error) => { log::warn!("Could not save download queue: {error:#}"); return; }
+        };
+        let jobs = {
+            let jobs = self.jobs.lock().await;
+            let order = self.order.lock().await;
+            order.iter().filter_map(|id| jobs.get(id))
+                .filter(|record| record.account_id == account_id && !matches!(record.job.state, JobState::Cancelled | JobState::Done))
+                .filter_map(|record| persistable_job(&record.job)).collect::<Vec<_>>()
+        };
+        let bytes = match serde_json::to_vec(&jobs) {
+            Ok(bytes) => bytes,
+            Err(error) => { log::warn!("Could not encode saved download queue: {error}"); return; }
+        };
+        let mut temp = path.clone(); temp.set_extension("json.tmp");
+        let backup = path.with_extension("json.bak");
+        let displaced = path.with_extension("json.bad");
+        let result = async {
+            tokio::fs::write(&temp, bytes).await?;
+            let backup_exists = tokio::fs::metadata(&backup).await.is_ok();
+            if tokio::fs::metadata(&path).await.is_ok() {
+                if backup_exists {
+                    let _ = tokio::fs::remove_file(&displaced).await;
+                    tokio::fs::rename(&path, &displaced).await?;
+                } else {
+                    tokio::fs::rename(&path, &backup).await?;
+                }
+            }
+            if let Err(error) = tokio::fs::rename(&temp, &path).await {
+                if backup_exists {
+                    if tokio::fs::metadata(&displaced).await.is_ok() { let _ = tokio::fs::rename(&displaced, &path).await; }
+                } else if tokio::fs::metadata(&backup).await.is_ok() { let _ = tokio::fs::rename(&backup, &path).await; }
+                return Err(error);
+            }
+            let _ = tokio::fs::remove_file(&backup).await;
+            let _ = tokio::fs::remove_file(&displaced).await;
+            Ok::<(), std::io::Error>(())
+        }.await;
+        if let Err(error) = result {
+            log::warn!("Could not persist download queue: {error}");
+            let _ = tokio::fs::remove_file(temp).await;
+        } else {
+            store::restrict_permissions(&path);
+        }
+    }
+
+    async fn persist_job_queue(&self, id: &str) {
+        let account = self.jobs.lock().await.get(id).map(|record| record.account_id);
+        if let Some(account) = account { self.persist_queue(account).await; }
+    }
+
     async fn emit_job(&self, job: &Job) {
         let _ = self.app.emit(EV_JOB, job);
     }
@@ -317,6 +435,7 @@ impl Engine {
         // final all-zero batch when the last transfer ends, so the wire and
         // the readout settle to idle instead of freezing on stale numbers.
         let mut was_live = false;
+        let mut last_queue_save = Instant::now();
 
         loop {
             tokio::time::sleep(PROGRESS_INTERVAL).await;
@@ -411,6 +530,11 @@ impl Engine {
                 );
             }
             was_live = live_now;
+            if last_queue_save.elapsed() >= Duration::from_secs(10) {
+                let accounts: HashSet<i64> = self.jobs.lock().await.values().map(|r| r.account_id).collect();
+                for account in accounts { self.persist_queue(account).await; }
+                last_queue_save = Instant::now();
+            }
         }
     }
 
@@ -555,6 +679,7 @@ impl Engine {
         }
 
         self.pump().await;
+        self.persist_queue(account_id).await;
         Ok(EnqueueResult {
             jobs: created,
             skipped_existing,
@@ -602,6 +727,8 @@ impl Engine {
             (Arc::clone(&rec.control), rec.peer, rec.job.clone())
         };
         self.emit_job(&job).await;
+        let account_id = self.jobs.lock().await.get(&id).map(|record| record.account_id);
+        if let Some(account_id) = account_id { self.persist_queue(account_id).await; }
 
         let engine = Arc::clone(self);
         tokio::spawn(async move {
@@ -656,6 +783,7 @@ impl Engine {
         if self.tg.account_id().await.ok() == Some(account_id) {
             self.emit_job(&job).await;
         }
+        self.persist_queue(account_id).await;
         drop(history_guard);
         self.nudge();
     }
@@ -680,6 +808,7 @@ impl Engine {
             rec.job.clone()
         };
         self.emit_job(&job).await;
+        self.persist_job_queue(&job.id).await;
         Ok(())
     }
 
@@ -703,6 +832,8 @@ impl Engine {
         for job in changed {
             self.emit_job(&job).await;
         }
+        let accounts: HashSet<i64> = self.jobs.lock().await.values().map(|r| r.account_id).collect();
+        for account in accounts { self.persist_queue(account).await; }
         Ok(())
     }
 
@@ -728,6 +859,8 @@ impl Engine {
         if !changed.is_empty() {
             self.nudge();
         }
+        let accounts: HashSet<i64> = self.jobs.lock().await.values().map(|r| r.account_id).collect();
+        for account in accounts { self.persist_queue(account).await; }
         Ok(())
     }
 
@@ -754,6 +887,8 @@ impl Engine {
         if !changed.is_empty() {
             self.nudge();
         }
+        let accounts: HashSet<i64> = self.jobs.lock().await.values().map(|r| r.account_id).collect();
+        for account in accounts { self.persist_queue(account).await; }
         Ok(())
     }
 
@@ -791,6 +926,7 @@ impl Engine {
             rec.job.clone()
         };
         self.emit_job(&job).await;
+        self.persist_job_queue(&job.id).await;
         self.nudge();
         Ok(())
     }
@@ -813,6 +949,7 @@ impl Engine {
             (PathBuf::from(&rec.job.dest_path), running, rec.job.clone())
         };
         self.emit_job(&job).await;
+        self.persist_job_queue(&job.id).await;
 
         // A running job tears its own partial file down when its workers see
         // the cancel flag; a queued/paused one has no task to do it.
@@ -831,6 +968,9 @@ impl Engine {
         let mut order = self.order.lock().await;
         jobs.retain(|_, r| r.account_id != account_id || !r.job.state.is_terminal());
         order.retain(|id| jobs.contains_key(id));
+        drop(order);
+        drop(jobs);
+        self.persist_queue(account_id).await;
         Ok(())
     }
 
@@ -1289,7 +1429,7 @@ impl Worker {
 
 /* ------------------------------------------------------------ file paths */
 
-/// `<root>/<channel>/<YYYY-MM>/<name>` unless organising is off (§11).
+/// Select a destination layout from the user's folder organization setting.
 fn destination(
     settings: &Settings,
     channel_title: &str,
@@ -1297,10 +1437,22 @@ fn destination(
     date_unix: i64,
 ) -> Result<PathBuf> {
     let mut path = PathBuf::from(&settings.download_root);
-    if settings.organize {
-        path.push(sanitize_filename::sanitize(channel_title));
-        let dt = chrono::DateTime::from_timestamp(date_unix, 0).unwrap_or_else(chrono::Utc::now);
-        path.push(dt.format("%Y-%m").to_string());
+    match settings.folder_organization {
+        FolderOrganization::Flat => {},
+        FolderOrganization::ByChannel => {
+            path.push(sanitize_filename::sanitize(channel_title));
+            let dt = chrono::DateTime::from_timestamp(date_unix, 0).unwrap_or_else(chrono::Utc::now);
+            path.push(dt.format("%Y-%m").to_string());
+        },
+        FolderOrganization::ByFileType => {
+            let category = match name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).as_deref() {
+                Some("mp4" | "mkv" | "avi" | "mov" | "webm" | "m4v" | "ts" | "flv" | "wmv") => "Videos",
+                Some("mp3" | "flac" | "m4a" | "ogg" | "opus" | "wav" | "aac" | "wma") => "Audio",
+                Some("jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "heic" | "avif") => "Images",
+                _ => "Documents",
+            };
+            path.push(category);
+        }
     }
     path.push(sanitize_filename::sanitize(name));
     Ok(path)
@@ -1333,4 +1485,28 @@ async fn unique_path(dest: &Path) -> PathBuf {
         }
     }
     dest.to_path_buf()
+}
+
+#[cfg(test)]
+mod queue_persistence_tests {
+    use super::persistable_job;
+    use crate::model::{Job, JobState};
+
+    fn job(state: JobState) -> Job {
+        Job { id: "job".into(), channel_id: 1, channel_title: "chat".into(), message_id: 1,
+            name: "file.bin".into(), dest_path: "/tmp/file.bin".into(), size: 100, done: 25,
+            state, speed_bps: 12, eta_s: Some(6), workers: 2, worker_fill: vec![1.0],
+            error: None, flood_wait_until: None, created_at: 1 }
+    }
+
+    #[test]
+    fn persisted_running_jobs_restore_paused_and_cancelled_jobs_are_omitted() {
+        let saved = persistable_job(&job(JobState::Running)).unwrap();
+        assert_eq!(saved.state, JobState::Paused);
+        assert_eq!(saved.done, 25);
+        assert_eq!(saved.speed_bps, 0);
+        assert_eq!(saved.eta_s, None);
+        assert!(persistable_job(&job(JobState::Cancelled)).is_none());
+        assert!(persistable_job(&job(JobState::Done)).is_none());
+    }
 }

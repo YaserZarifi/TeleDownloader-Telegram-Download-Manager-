@@ -51,10 +51,13 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 |---|---|
 | 💬 **Every chat** | Channels, groups, bots, one-to-one chats and Saved Messages, all grouped and searchable |
 | 🎞️ **Every file type** | Video, audio, photos and documents (mp4, mkv, pdf, zip and more), classified from MIME type and filename |
+| 🖼️ **Media previews** | Photos and Telegram video artwork load on demand; videos without artwork get a best-effort first-frame preview from a 1 MiB sample, with a file-type fallback if decoding is unavailable |
+| 🕹️ **Game library grouping** | Nearby cover art, multipart archives and regional or language variants are grouped in the browser |
 | ⚡ **Parallel downloads** | Each file is split into 512 KiB chunks pulled by several connections at once |
 | 🧠 **Adaptive speed** | Worker count is tuned from measured throughput instead of a fixed guess |
 | 🛟 **Crash-safe resume** | Kill the app mid-transfer and it picks up from exactly where it stopped |
-| 🗂️ **Auto-organised** | Files land in `<download root>/<chat>/<YYYY-MM>/<filename>` |
+| 🗂️ **Folder choices** | Save files flat, by chat and month, or grouped by file type |
+| 🔁 **Queue recovery** | Unfinished jobs return paused after restart; completed history stays available |
 | 🎛️ **Queue control** | Pause, resume, cancel and retry, with live per-connection throughput |
 | 🔔 **Update notifications** | Checks GitHub for new releases and shows the changelog before you decide whether to open it |
 
@@ -63,6 +66,8 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 ## Install
 
 Grab a package from the [latest release][latest-release].
+
+The browser can switch between list and grid views. Grid tile shape is configurable in Settings. Game variants show their region or language and ask you to choose before a single-file download; bulk download skips ambiguous variants and explains how to choose them individually. Multipart archives download all parts together.
 
 | Platform | Package | Get it |
 |---|---|---|

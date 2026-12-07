@@ -26,7 +26,8 @@ import type { ChannelInfo, JobState, MediaFilter, MediaItem } from "../lib/types
 import { getMediaThumbnail, listMedia } from "../lib/ipc";
 import { bytes, date, ellipsize } from "../lib/format";
 import { icon, kindIcon, type IconName } from "../lib/icons";
-import { debounce, el, rafBatch, toast } from "../lib/ui";
+import { debounce, el, modal, rafBatch, toast } from "../lib/ui";
+import { groupBrowserMedia } from "../lib/media-groups";
 
 /** Must match the `--row-h` token: the canvas height and every row offset are
  *  derived from it, so a mismatch shows up as drifting rows. */
@@ -111,6 +112,7 @@ export interface BrowserView {
   setChannel(ch: ChannelInfo | null): void;
   /** Called when job states change so rows can show DOWNLOADING / DONE etc. */
   setJobStates(map: Map<string, JobState>): void;
+  setTileAspect(aspect: "poster" | "wide"): void;
   destroy(): void;
 }
 
@@ -181,6 +183,9 @@ export function createBrowser(opts: {
   let items: MediaItem[] = [];
   /** `items` after the search box; this is what the virtualizer indexes. */
   let view: MediaItem[] = items;
+  let groupDownloads = new Map<number, number[]>();
+  let versionChoices = new Map<number, MediaItem[]>();
+  let coverMessages = new Map<number, number>();
 
   /** Cursor for the next page. `null` means end of history — never re-ask. */
   let nextOffset: number | null = 0;
@@ -204,7 +209,9 @@ export function createBrowser(opts: {
    *  successful and empty results so scrolling does not repeat Telegram calls. */
   const thumbnailCache = new Map<string, string | null>();
   const thumbnailRequested = new Set<string>();
-  const thumbnailQueue: Array<{ key: string; channelId: number; messageId: number }> = [];
+  const inlineThumbnailRejected = new Set<string>();
+  const remoteThumbnailRejected = new Set<string>();
+  const thumbnailQueue: Array<{ key: string; channelId: number; messageId: number; ownerMessageId: number }> = [];
   let thumbnailWorkers = 0;
 
   /** Learned per-filter totals for the current channel, for the count pills. */
@@ -226,6 +233,7 @@ export function createBrowser(opts: {
   let viewportW = 0;
 
   let mode: ViewMode = loadViewMode();
+  let tileH = TILE_H;
   /** Tiles per band. Held at 1 in list mode so every shared geometry helper
    *  below collapses to the list's original maths instead of branching. */
   let columns = 1;
@@ -420,7 +428,7 @@ export function createBrowser(opts: {
 
   /** Vertical distance from one band of tiles (or one row) to the next. */
   function stride(): number {
-    return mode === "grid" ? TILE_H + TILE_GAP : ROW_H;
+    return mode === "grid" ? tileH + TILE_GAP : ROW_H;
   }
 
   /** How many stacked bands `count` items occupy. */
@@ -768,7 +776,7 @@ export function createBrowser(opts: {
       draggable: "false",
     });
     const kind = el<"span">("span.m-kind", { role: "gridcell" }, [kindGlyph, img]);
-    img.addEventListener("error", () => { img.hidden = true; });
+    img.addEventListener("error", () => rejectThumbnail(img));
     const name = el<"span">("span.m-name", { role: "gridcell" });
     const size = el<"span">("span.m-size", { role: "gridcell" });
     const when = el<"span">("span.m-date", { role: "gridcell" });
@@ -825,6 +833,62 @@ export function createBrowser(opts: {
     return jobStates.get(`${channel.id}:${item.message_id}`) ?? "";
   }
 
+  function rejectThumbnail(img: HTMLImageElement): void {
+    img.hidden = true;
+    const id = Number(img.closest("[data-id]")?.getAttribute("data-id"));
+    if (!channel || !Number.isFinite(id)) return;
+    const previewId = coverMessages.get(id) ?? id;
+    const key = `${channel.id}:${previewId}`;
+    const item = items.find((candidate) => candidate.message_id === previewId);
+    if (item?.thumb && !inlineThumbnailRejected.has(key)) {
+      inlineThumbnailRejected.add(key);
+      thumbnailCache.delete(key);
+      thumbnailRequested.delete(key);
+    } else {
+      remoteThumbnailRejected.add(key);
+      thumbnailCache.set(key, null);
+      thumbnailRequested.delete(key);
+    }
+    scheduleRender();
+  }
+
+  /** Decode a bounded video sample into a normal image data URL for <img>. */
+  function firstVideoFrame(dataUrl: string): Promise<string | null> {
+    return new Promise((resolve) => {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      let settled = false;
+      const finish = (result: string | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        video.removeAttribute("src");
+        video.load();
+        resolve(result);
+      };
+      const timeout = window.setTimeout(() => finish(null), 4500);
+      video.addEventListener("loadeddata", () => {
+        try {
+          if (video.videoWidth === 0 || video.videoHeight === 0) return finish(null);
+          const scale = Math.min(1, 480 / video.videoWidth, 270 / video.videoHeight);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          const context = canvas.getContext("2d");
+          if (!context) return finish(null);
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+          finish(canvas.toDataURL("image/jpeg", 0.8));
+        } catch {
+          finish(null);
+        }
+      }, { once: true });
+      video.addEventListener("error", () => finish(null), { once: true });
+      video.src = dataUrl;
+    });
+  }
+
   function paint(r: Row, item: MediaItem, index: number): void {
     if (r.vIndex !== index) {
       r.vIndex = index;
@@ -842,11 +906,15 @@ export function createBrowser(opts: {
       r.kindGlyph.innerHTML = kindIcon(item.kind, 14); // ours, not Telegram's
     }
     const tileChannelId = channel?.id;
-    const thumbnailKey = tileChannelId === undefined ? "" : `${tileChannelId}:${item.message_id}`;
-    const thumbnail = item.thumb ?? (thumbnailKey ? thumbnailCache.get(thumbnailKey) ?? null : null);
-    if (thumbnailKey && !item.thumb && !thumbnailCache.has(thumbnailKey) && !thumbnailRequested.has(thumbnailKey)) {
+    const previewId = coverMessages.get(item.message_id) ?? item.message_id;
+    const previewItem = items.find((candidate) => candidate.message_id === previewId);
+    const thumbnailKey = tileChannelId === undefined ? "" : `${tileChannelId}:${previewId}`;
+    const inlineRejected = thumbnailKey !== "" && inlineThumbnailRejected.has(thumbnailKey);
+    const inlineThumb = previewId === item.message_id ? item.thumb : previewItem?.thumb ?? null;
+    const thumbnail = !inlineRejected && inlineThumb ? inlineThumb : (thumbnailKey ? thumbnailCache.get(thumbnailKey) ?? null : null);
+    if (thumbnailKey && (!inlineThumb || inlineRejected) && !remoteThumbnailRejected.has(thumbnailKey) && !thumbnailCache.has(thumbnailKey) && !thumbnailRequested.has(thumbnailKey)) {
       thumbnailRequested.add(thumbnailKey);
-      thumbnailQueue.push({ key: thumbnailKey, channelId: tileChannelId!, messageId: item.message_id });
+      thumbnailQueue.push({ key: thumbnailKey, channelId: tileChannelId!, messageId: previewId, ownerMessageId: item.message_id });
       pumpThumbnails();
     }
     if (r.vThumb !== thumbnail) {
@@ -937,7 +1005,7 @@ export function createBrowser(opts: {
       // A malformed data URI would otherwise paint the engine's broken-image
       // marker over the plate. Fall back to the glyph instead; paint() reverses
       // this the moment a different thumbnail is assigned.
-      img.hidden = true;
+      rejectThumbnail(img);
     });
     const status = el<"span">("span.m-status.tile-status");
     const dl = el<"button">("button.btn-icon.tile-dl", {
@@ -1012,11 +1080,15 @@ export function createBrowser(opts: {
       t.node.dataset.id = String(item.message_id);
     }
     const tileChannelId = channel?.id;
-    const thumbnailKey = tileChannelId === undefined ? "" : `${tileChannelId}:${item.message_id}`;
-    const thumbnail = item.thumb ?? (thumbnailKey ? thumbnailCache.get(thumbnailKey) ?? null : null);
-    if (thumbnailKey && !item.thumb && !thumbnailCache.has(thumbnailKey) && !thumbnailRequested.has(thumbnailKey)) {
+    const previewId = coverMessages.get(item.message_id) ?? item.message_id;
+    const previewItem = items.find((candidate) => candidate.message_id === previewId);
+    const thumbnailKey = tileChannelId === undefined ? "" : `${tileChannelId}:${previewId}`;
+    const inlineRejected = thumbnailKey !== "" && inlineThumbnailRejected.has(thumbnailKey);
+    const inlineThumb = previewId === item.message_id ? item.thumb : previewItem?.thumb ?? null;
+    const thumbnail = !inlineRejected && inlineThumb ? inlineThumb : (thumbnailKey ? thumbnailCache.get(thumbnailKey) ?? null : null);
+    if (thumbnailKey && (!inlineThumb || inlineRejected) && !remoteThumbnailRejected.has(thumbnailKey) && !thumbnailCache.has(thumbnailKey) && !thumbnailRequested.has(thumbnailKey)) {
       thumbnailRequested.add(thumbnailKey);
-      thumbnailQueue.push({ key: thumbnailKey, channelId: tileChannelId!, messageId: item.message_id });
+      thumbnailQueue.push({ key: thumbnailKey, channelId: tileChannelId!, messageId: previewId, ownerMessageId: item.message_id });
       pumpThumbnails();
     }
     if (t.vKind !== item.kind) {
@@ -1154,16 +1226,17 @@ export function createBrowser(opts: {
     while (!dead && thumbnailWorkers < 3 && thumbnailQueue.length > 0) {
       const request = thumbnailQueue.shift()!;
       const stillVisible =
-        [...tiles.values()].some((tile) => tile.vId === request.messageId) ||
-        [...mounted.values()].some((row) => row.vId === request.messageId);
+        [...tiles.values()].some((tile) => tile.vId === request.ownerMessageId) ||
+        [...mounted.values()].some((row) => row.vId === request.ownerMessageId);
       if (channel?.id !== request.channelId || !stillVisible) {
         thumbnailRequested.delete(request.key);
         continue;
       }
       thumbnailWorkers++;
       void getMediaThumbnail(request.channelId, request.messageId)
-        .then((thumbnail) => {
-          thumbnailCache.set(request.key, thumbnail);
+        .then(async (thumbnail) => {
+          const image = thumbnail?.startsWith("data:video/") ? await firstVideoFrame(thumbnail) : thumbnail;
+          thumbnailCache.set(request.key, image);
           if (thumbnailCache.size > 300) {
             const oldestKey = thumbnailCache.keys().next().value;
             if (oldestKey !== undefined) thumbnailCache.delete(oldestKey);
@@ -1219,7 +1292,12 @@ export function createBrowser(opts: {
 
   function recompute(): void {
     const q = query.trim().toLowerCase();
-    view = q ? items.filter((it) => it.name.toLowerCase().includes(q)) : items;
+    const filtered = q ? items.filter((it) => it.name.toLowerCase().includes(q)) : items;
+    const groups = groupBrowserMedia(filtered);
+    view = groups.items;
+    groupDownloads = groups.downloadIds;
+    versionChoices = groups.versions;
+    coverMessages = groups.covers;
     syncTail(); // owns the canvas height: it has to cover the tail skeletons too
     syncViewportRole();
     if (focusIdx >= view.length) focusIdx = -1;
@@ -1390,9 +1468,42 @@ export function createBrowser(opts: {
 
   /* ---------- selection & keyboard --------------------------------------- */
 
-  function enqueue(ids: number[]): void {
+  function enqueue(ids: number[], bulk = false): void {
     if (!channel || ids.length === 0) return;
-    opts.onEnqueue(channel.id, ids);
+    const expanded: number[] = [];
+    let needsVersionChoice = false;
+    for (const id of ids) {
+      if (versionChoices.has(id)) {
+        needsVersionChoice = true;
+        if (bulk) continue;
+      }
+      expanded.push(...(groupDownloads.get(id) ?? [id]));
+    }
+    if (needsVersionChoice && bulk) toast("Choose a game version from its tile before downloading it. Other selected files will continue.", "info");
+    if (expanded.length) opts.onEnqueue(channel.id, [...new Set(expanded)]);
+  }
+
+  function downloadOne(item: MediaItem): void {
+    const choices = versionChoices.get(item.message_id);
+    if (!choices || choices.length < 2) {
+      enqueue([item.message_id]);
+      return;
+    }
+    const content = el("div", {}, [
+      el("div.modal-head", {}, [el("div.modal-title", {}, [
+        el("h2", { id: "version-picker-title" }, "Choose a game version"),
+        el("p.field-hint", {}, "Select the region or language you want to download."),
+      ])]),
+      el("div.version-choice-list", {}, choices.map((choice) => {
+        const button = el("button.btn.btn-ghost.version-choice", { type: "button" }, choice.name);
+        button.addEventListener("click", () => {
+          close();
+          if (channel) opts.onEnqueue(channel.id, groupDownloads.get(choice.message_id) ?? [choice.message_id]);
+        });
+        return button;
+      })),
+    ]);
+    const close = modal(content, { labelledBy: "version-picker-title" });
   }
 
   function selectOnly(index: number): void {
@@ -1449,7 +1560,7 @@ export function createBrowser(opts: {
     focusIdx = index;
     const grid = mode === "grid";
     const top = topOf(index);
-    const bottom = top + (grid ? TILE_H : ROW_H);
+    const bottom = top + (grid ? tileH : ROW_H);
     // The grid scrolls one gutter further than strictly needed so the focused
     // tile lands clear of the edge rather than flush against it — its focus
     // ring and its rounded corner both live in that margin.
@@ -1481,7 +1592,7 @@ export function createBrowser(opts: {
     // disturb the current selection.
     if (e.target instanceof Element && e.target.closest("[data-dl]")) {
       e.stopPropagation();
-      enqueue([item.message_id]);
+      downloadOne(item);
       return;
     }
 
@@ -1576,7 +1687,7 @@ export function createBrowser(opts: {
       const item = view[focusIdx];
       if (!item) return;
       e.preventDefault();
-      enqueue([item.message_id]);
+      downloadOne(item);
     }
   };
 
@@ -1611,7 +1722,7 @@ export function createBrowser(opts: {
   };
 
   const onDownload = (): void => {
-    enqueue([...selected]);
+    enqueue([...selected], true);
   };
 
   /* Acts on `view` — the loaded, filtered rows the box reports on — and never
@@ -1769,6 +1880,16 @@ export function createBrowser(opts: {
     setJobStates(map: Map<string, JobState>): void {
       jobStates = map;
       render(); // paint() only rewrites the status cells that actually moved
+    },
+
+    setTileAspect(aspect: "poster" | "wide"): void {
+      tileH = aspect === "wide" ? 150 : TILE_H;
+      viewport.dataset.tileAspect = aspect;
+      viewport.style.setProperty("--tile-h", `${tileH}px`);
+      viewport.style.setProperty("--tile-thumb-h", `${aspect === "wide" ? 88 : 118}px`);
+      geomV++;
+      viewport.scrollTop = 0;
+      render();
     },
 
     destroy(): void {

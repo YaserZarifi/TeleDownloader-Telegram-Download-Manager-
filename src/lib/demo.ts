@@ -728,7 +728,8 @@ const DEFAULT_SETTINGS: Settings = {
   max_workers: 8,
   max_concurrent_jobs: 3,
   adaptive: true,
-  organize: true,
+  folder_organization: "by_channel",
+  tile_aspect: "poster",
 };
 
 function loadSettings(): Settings {
@@ -737,7 +738,7 @@ function loadSettings(): Settings {
   try {
     const p: unknown = JSON.parse(raw);
     if (typeof p !== "object" || p === null) return { ...DEFAULT_SETTINGS };
-    const o = p as Partial<Record<keyof Settings, unknown>>;
+    const o = p as Partial<Record<keyof Settings | "organize", unknown>>;
     return {
       download_root:
         typeof o.download_root === "string" && o.download_root.length > 0
@@ -749,7 +750,10 @@ function loadSettings(): Settings {
           ? o.max_concurrent_jobs
           : DEFAULT_SETTINGS.max_concurrent_jobs,
       adaptive: typeof o.adaptive === "boolean" ? o.adaptive : DEFAULT_SETTINGS.adaptive,
-      organize: typeof o.organize === "boolean" ? o.organize : DEFAULT_SETTINGS.organize,
+      folder_organization: o.folder_organization === "flat" || o.folder_organization === "by_file_type" || o.folder_organization === "by_channel"
+        ? o.folder_organization
+        : o.organize === false ? "flat" : DEFAULT_SETTINGS.folder_organization,
+      tile_aspect: o.tile_aspect === "wide" ? "wide" : "poster",
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -817,7 +821,14 @@ function destPath(channelTitle: string, item: MediaItem): string {
   const s = sep(settings.download_root);
   const st = stampOf(item.date);
   const parts = [settings.download_root.replace(/[\\/]+$/, "")];
-  if (settings.organize) parts.push(safeSegment(channelTitle), `${st.y}-${pad(st.m)}`);
+  if (settings.folder_organization === "by_channel") parts.push(safeSegment(channelTitle), `${st.y}-${pad(st.m)}`);
+  else if (settings.folder_organization === "by_file_type") {
+    const ext = item.name.split(".").pop()?.toLowerCase() ?? "";
+    const type = /^(mp4|mkv|avi|mov|webm|m4v|ts|flv|wmv)$/.test(ext) ? "Videos"
+      : /^(mp3|flac|m4a|ogg|opus|wav|aac|wma)$/.test(ext) ? "Audio"
+      : /^(jpg|jpeg|png|gif|webp|bmp|heic|avif)$/.test(ext) ? "Images" : "Documents";
+    parts.push(type);
+  }
   parts.push(safeSegment(item.name));
   return parts.join(s);
 }
@@ -1282,7 +1293,7 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
     case "set_settings": {
       const incoming = args?.["settings"];
       if (typeof incoming !== "object" || incoming === null) throw "Invalid settings payload.";
-      const o = incoming as Partial<Record<keyof Settings, unknown>>;
+      const o = incoming as Partial<Record<keyof Settings | "organize", unknown>>;
       const next: Settings = {
         download_root:
           typeof o.download_root === "string" && o.download_root.trim().length > 0
@@ -1297,7 +1308,10 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
             ? Math.max(1, Math.min(8, Math.round(o.max_concurrent_jobs)))
             : settings.max_concurrent_jobs,
         adaptive: typeof o.adaptive === "boolean" ? o.adaptive : settings.adaptive,
-        organize: typeof o.organize === "boolean" ? o.organize : settings.organize,
+        folder_organization: o.folder_organization === "flat" || o.folder_organization === "by_file_type" || o.folder_organization === "by_channel"
+          ? o.folder_organization
+          : o.organize === false ? "flat" : settings.folder_organization,
+        tile_aspect: o.tile_aspect === "wide" ? "wide" : "poster",
       };
       settings = next;
       writeStore(local(), SETTINGS_KEY, JSON.stringify(next));

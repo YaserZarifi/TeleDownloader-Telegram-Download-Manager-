@@ -320,9 +320,13 @@ async function mountShell(auth: Extract<AuthState, { stage: "ready" }>): Promise
 
   /* --- data --- */
   settings = (await guard(() => ipc.getSettings())) ?? null;
+  if (settings) browser.setTileAspect(settings.tile_aspect ?? "poster");
   settingsBtn.addEventListener("click", () => {
     if (!settings) return;
-    openSettings(settings, (next) => (settings = next));
+    openSettings(settings, (next) => {
+      settings = next;
+      browser?.setTileAspect(next.tile_aspect);
+    });
   });
 
   logoutBtn.addEventListener("click", async () => {

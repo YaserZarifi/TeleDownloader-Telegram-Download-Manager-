@@ -255,37 +255,95 @@ pub async fn thumbnail_for_message(
     let Some(media) = messages.into_iter().flatten().next().and_then(|m| m.media()) else {
         return Ok(None);
     };
-    if let Some(inline) = thumbnail_for(&media) {
-        return Ok(Some(inline));
-    }
-
-    let Some((location, dc_id)) = remote_thumbnail_location(&media) else {
-        return Ok(None);
-    };
-    let request = tl::functions::upload::GetFile {
-        precise: false,
-        cdn_supported: false,
-        location,
-        offset: 0,
-        limit: 256 * 1024,
+    let (location, dc_id, fallback_mime) = match remote_thumbnail_location(&media) {
+        Some((location, dc_id)) => (location, dc_id, None),
+        None => match video_sample_location(&media, message_id).or_else(|| image_sample_location(&media, message_id)) {
+            Some((location, dc_id, mime)) => (location, dc_id, Some(mime)),
+            None => return Ok(None),
+        },
     };
     if dc_id > 0 {
         super::download::ensure_dc_auth(client, dc_id).await?;
     }
-    let file = if dc_id > 0 {
-        client.invoke_in_dc(dc_id, &request).await
-    } else {
-        client.invoke(&request).await
+    let mut bytes = Vec::new();
+    loop {
+        let request = tl::functions::upload::GetFile {
+            precise: false,
+            cdn_supported: false,
+            location: location.clone(),
+            offset: bytes.len() as i32,
+            limit: 256 * 1024,
+        };
+        let file = if dc_id > 0 {
+            client.invoke_in_dc(dc_id, &request).await
+        } else {
+            client.invoke(&request).await
+        }
+        .map_err(|error| anyhow!(friendly(&error.to_string())))?;
+        let tl::enums::upload::File::File(file) = file else { return Ok(None) };
+        if file.bytes.is_empty() { break; }
+        let received = file.bytes.len();
+        bytes.extend_from_slice(&file.bytes);
+        // Only video frame extraction needs the original file. Cap it at 1 MiB
+        // so opening a browser tile never turns into a full video download.
+        if fallback_mime.is_none() || received < 256 * 1024 || bytes.len() >= 1024 * 1024 { break; }
     }
-    .map_err(|error| anyhow!(friendly(&error.to_string())))?;
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    if let Some(mime) = fallback_mime.as_deref().filter(|mime| mime.starts_with("video/")) {
+        return Ok(Some(format!("data:{mime};base64,{}", base64_encode(&bytes))));
+    }
+    let Some(mime) = image_mime(&bytes) else { return Ok(None) };
+    Ok(Some(format!("data:{mime};base64,{}", base64_encode(&bytes))))
+}
 
-    let tl::enums::upload::File::File(file) = file else {
-        return Ok(None);
+fn video_sample_location(media: &Media, message_id: i32) -> Option<(tl::enums::InputFileLocation, i32, String)> {
+    let Media::Document(document) = media else { return None };
+    let (name, mime, _) = describe(media, message_id)?;
+    if MediaKind::classify(&mime, &name) != MediaKind::Video { return None; }
+    let tl::enums::Document::Document(raw) = document.raw.document.as_ref()? else { return None };
+    let location = tl::types::InputDocumentFileLocation {
+        id: raw.id,
+        access_hash: raw.access_hash,
+        file_reference: raw.file_reference.clone(),
+        thumb_size: String::new(),
+    }.into();
+    let sample_mime = if mime.starts_with("video/") { mime } else {
+        match name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).as_deref() {
+            Some("webm") => "video/webm",
+            Some("mkv") => "video/x-matroska",
+            Some("avi") => "video/x-msvideo",
+            Some("mov" | "m4v" | "mp4") => "video/mp4",
+            Some("ts") => "video/mp2t",
+            Some("wmv") => "video/x-ms-wmv",
+            Some("flv") => "video/x-flv",
+            _ => "video/mp4",
+        }.to_owned()
     };
-    if file.bytes.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(format!("data:image/jpeg;base64,{}", base64_encode(&file.bytes))))
+    Some((location, raw.dc_id, sample_mime))
+}
+
+fn image_sample_location(media: &Media, message_id: i32) -> Option<(tl::enums::InputFileLocation, i32, String)> {
+    let Media::Document(document) = media else { return None };
+    let (name, mime, size) = describe(media, message_id)?;
+    if MediaKind::classify(&mime, &name) != MediaKind::Photo || size > 256 * 1024 { return None; }
+    let tl::enums::Document::Document(raw) = document.raw.document.as_ref()? else { return None };
+    let location = tl::types::InputDocumentFileLocation {
+        id: raw.id,
+        access_hash: raw.access_hash,
+        file_reference: raw.file_reference.clone(),
+        thumb_size: String::new(),
+    }.into();
+    Some((location, raw.dc_id, mime))
+}
+
+fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0xff, 0xd8, 0xff]) { Some("image/jpeg") }
+    else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") { Some("image/png") }
+    else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") { Some("image/gif") }
+    else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" { Some("image/webp") }
+    else { None }
 }
 
 /// Build the raw Telegram location used to fetch a thumbnail. Both photos and
@@ -611,4 +669,18 @@ pub async fn list_media(
         next_offset_id,
         total: None,
     })
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::image_mime;
+
+    #[test]
+    fn detects_supported_thumbnail_formats_and_rejects_unknown_bytes() {
+        assert_eq!(image_mime(&[0xff, 0xd8, 0xff, 0]), Some("image/jpeg"));
+        assert_eq!(image_mime(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
+        assert_eq!(image_mime(b"GIF89a"), Some("image/gif"));
+        assert_eq!(image_mime(b"RIFFxxxxWEBP"), Some("image/webp"));
+        assert_eq!(image_mime(b"not an image"), None);
+    }
 }
