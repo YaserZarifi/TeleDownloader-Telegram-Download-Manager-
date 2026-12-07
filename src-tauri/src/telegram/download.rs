@@ -570,7 +570,7 @@ impl Engine {
                     // about.
                     if rec.job.state != JobState::Cancelled {
                         rec.job.state = JobState::Error;
-                        rec.job.error = Some(format!("{e:#}"));
+                        rec.job.error = Some(readable_transfer_error(&format!("{e:#}")));
                     }
                 }
             }
@@ -602,15 +602,107 @@ impl Engine {
         let job = {
             let mut jobs = self.jobs.lock().await;
             let rec = jobs.get_mut(id).ok_or_else(|| anyhow!("No such download."))?;
-            rec.control.paused.store(true, Ordering::SeqCst);
-            if rec.job.state == JobState::Running {
-                rec.job.state = JobState::Paused;
-                rec.job.speed_bps = 0;
-                rec.job.eta_s = None;
+            if !matches!(rec.job.state, JobState::Running | JobState::Queued) {
+                return Ok(());
             }
+            rec.control.paused.store(true, Ordering::SeqCst);
+            rec.job.state = JobState::Paused;
+            rec.job.speed_bps = 0;
+            rec.job.eta_s = None;
             rec.job.clone()
         };
         self.emit_job(&job).await;
+        Ok(())
+    }
+
+    /// Pause every job waiting in the queue or currently transferring.
+    pub async fn pause_all(&self) -> Result<()> {
+        let changed = {
+            let mut jobs = self.jobs.lock().await;
+            jobs.values_mut()
+                .filter_map(|rec| {
+                    if !matches!(rec.job.state, JobState::Running | JobState::Queued) {
+                        return None;
+                    }
+                    rec.control.paused.store(true, Ordering::SeqCst);
+                    rec.job.state = JobState::Paused;
+                    rec.job.speed_bps = 0;
+                    rec.job.eta_s = None;
+                    Some(rec.job.clone())
+                })
+                .collect::<Vec<_>>()
+        };
+        for job in changed {
+            self.emit_job(&job).await;
+        }
+        Ok(())
+    }
+
+    /// Resume every paused transfer while preserving its queue position.
+    pub async fn resume_all(self: &Arc<Self>) -> Result<()> {
+        let changed = {
+            let mut jobs = self.jobs.lock().await;
+            jobs.values_mut()
+                .filter_map(|rec| {
+                    if rec.job.state != JobState::Paused {
+                        return None;
+                    }
+                    rec.control.paused.store(false, Ordering::SeqCst);
+                    rec.job.state = JobState::Queued;
+                    rec.job.error = None;
+                    Some(rec.job.clone())
+                })
+                .collect::<Vec<_>>()
+        };
+        for job in &changed {
+            self.emit_job(job).await;
+        }
+        if !changed.is_empty() {
+            self.nudge();
+        }
+        Ok(())
+    }
+
+    /// Retry all failed jobs in their original queue positions.
+    pub async fn retry_all(self: &Arc<Self>) -> Result<()> {
+        let changed = {
+            let mut jobs = self.jobs.lock().await;
+            jobs.values_mut()
+                .filter_map(|rec| {
+                    if rec.job.state != JobState::Error {
+                        return None;
+                    }
+                    rec.control.paused.store(false, Ordering::SeqCst);
+                    rec.control.cancelled.store(false, Ordering::SeqCst);
+                    rec.job.state = JobState::Queued;
+                    rec.job.error = None;
+                    Some(rec.job.clone())
+                })
+                .collect::<Vec<_>>()
+        };
+        for job in &changed {
+            self.emit_job(job).await;
+        }
+        if !changed.is_empty() {
+            self.nudge();
+        }
+        Ok(())
+    }
+
+    /// Move a waiting job to the front of the queue so it receives the next
+    /// available transfer slot.
+    pub async fn prioritize(&self, id: &str) -> Result<()> {
+        let jobs = self.jobs.lock().await;
+        let rec = jobs.get(id).ok_or_else(|| anyhow!("No such download."))?;
+        if rec.job.state != JobState::Queued {
+            return Ok(());
+        }
+        let mut order = self.order.lock().await;
+        order.retain(|queued| queued != id);
+        order.insert(0, id.to_owned());
+        drop(order);
+        drop(jobs);
+        self.nudge();
         Ok(())
     }
 
@@ -918,6 +1010,43 @@ enum Outcome {
     Complete,
     Paused,
     Cancelled,
+}
+
+/// Convert transport, Telegram, and filesystem details into instructions a
+/// person can act on. The detailed error chain stays out of the transfer list.
+fn readable_transfer_error(raw: &str) -> String {
+    let message = raw.to_ascii_lowercase();
+    if message.contains("unreachable network")
+        || message.contains("network is unreachable")
+        || message.contains("os error 10051")
+        || message.contains("connection refused")
+        || message.contains("connection reset")
+        || message.contains("broken pipe")
+    {
+        "Can't reach Telegram right now. Check your internet connection, then retry the download.".into()
+    } else if message.contains("timed out") || message.contains("timeout") {
+        "The connection to Telegram timed out. Check your connection, then retry the download.".into()
+    } else if message.contains("dns") || message.contains("name or service not known") {
+        "TeleWire couldn't find Telegram on the network. Check your connection or DNS settings, then retry.".into()
+    } else if message.contains("flood_wait") {
+        "Telegram is temporarily limiting requests. Wait a little, then retry the download.".into()
+    } else if message.contains("file_reference") || message.contains("file reference") {
+        "Telegram's link to this file has expired. Retry the download to refresh it.".into()
+    } else if message.contains("message_id_invalid") || message.contains("message no longer exists") {
+        "This file is no longer available in the chat.".into()
+    } else if message.contains("no space") || message.contains("disk full") || message.contains("os error 112") {
+        "There isn't enough free space to save this file. Free some space, then retry.".into()
+    } else if message.contains("permission denied") || message.contains("os error 5") {
+        "TeleWire can't save files to this folder. Choose a folder you can write to, then retry.".into()
+    } else if message.contains("auth_key_unregistered") || message.contains("session_revoked") {
+        "Telegram signed this session out. Sign in again, then retry the download.".into()
+    } else if message.contains("channel_private") {
+        "This chat is private or your account no longer has access to it.".into()
+    } else if message.contains("cdn") {
+        "Telegram sent this file through a download route TeleWire doesn't support yet.".into()
+    } else {
+        "The download couldn't be completed. Check your connection and available disk space, then retry.".into()
+    }
 }
 
 /* ---------------------------------------------------------------- worker */

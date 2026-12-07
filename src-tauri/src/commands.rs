@@ -189,6 +189,26 @@ pub async fn retry_download(state: State<'_, AppState>, job_id: String) -> Resul
 }
 
 #[tauri::command]
+pub async fn pause_all_downloads(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.pause_all().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn resume_all_downloads(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.resume_all().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn retry_failed_downloads(state: State<'_, AppState>) -> Result<(), String> {
+    state.engine.retry_all().await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn prioritize_download(state: State<'_, AppState>, job_id: String) -> Result<(), String> {
+    state.engine.prioritize(&job_id).await.map_err(err)
+}
+
+#[tauri::command]
 pub async fn list_jobs(state: State<'_, AppState>) -> Result<Vec<Job>, String> {
     state.engine.list().await.map_err(err)
 }

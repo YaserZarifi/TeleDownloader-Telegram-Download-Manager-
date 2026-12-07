@@ -959,6 +959,16 @@ output.mono {
   font-size: 11px;
   color: var(--text-faint);
 }
+.transfer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+  flex-wrap: wrap;
+}
+.transfer-actions [hidden] {
+  display: none;
+}
 /* The search box must never shrink below "you can read what you typed".
    `flex: 1` alone let the tabs and the download button squeeze it down to the
    width of its own magnifier icon. A floor plus a grow-on-focus keeps it

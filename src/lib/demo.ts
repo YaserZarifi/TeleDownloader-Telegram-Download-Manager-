@@ -759,10 +759,10 @@ const TICK_MS = 400;
 const WORKER_STEP_MS = 1100;
 
 const FAILURES = [
-  "FLOOD_WAIT_A (420) — Telegram is rate limiting this session.",
-  "Disk write failed: no space left on device (os error 112).",
-  "FILE_REFERENCE_EXPIRED — re-resolve the message and retry.",
-  "Connection reset by peer while fetching chunk 41.",
+  "Telegram is temporarily limiting requests. Wait a little, then retry the download.",
+  "There isn't enough free space to save this file. Free some space, then retry.",
+  "Telegram's link to this file has expired. Retry the download to refresh it.",
+  "Can't reach Telegram right now. Check your internet connection, then retry the download.",
 ] as const;
 
 interface Sim {
@@ -1072,6 +1072,49 @@ function clearFinished(): void {
   }
 }
 
+function pauseAllJobs(): void {
+  for (const id of order) {
+    const sim = sims.get(id);
+    if (sim && (sim.job.state === "running" || sim.job.state === "queued")) {
+      sim.smoothBps = 0;
+      transition(sim, "paused");
+    }
+  }
+  stopTimerIfIdle();
+}
+
+function resumeAllJobs(): void {
+  for (const id of order) {
+    const sim = sims.get(id);
+    if (sim?.job.state === "paused") transition(sim, "queued");
+  }
+  ensureTimer();
+}
+
+function retryFailedJobs(): void {
+  for (const id of order) {
+    const sim = sims.get(id);
+    if (!sim || sim.job.state !== "error") continue;
+    sim.job.error = null;
+    sim.job.flood_wait_until = null;
+    sim.failAt = null;
+    sim.smoothBps = 0;
+    transition(sim, "queued");
+  }
+  ensureTimer();
+}
+
+function prioritizeJob(jobId: string): void {
+  const sim = requireSim(jobId);
+  if (sim.job.state !== "queued") return;
+  const index = order.indexOf(jobId);
+  if (index > 0) {
+    order.splice(index, 1);
+    order.unshift(jobId);
+  }
+  ensureTimer();
+}
+
 function listJobs(): Job[] {
   return order
     .map((id) => sims.get(id))
@@ -1165,6 +1208,22 @@ export async function invoke(cmd: string, args?: Record<string, unknown>): Promi
 
     case "retry_download":
       retryJob(argStr(args, "jobId"));
+      return null;
+
+    case "pause_all_downloads":
+      pauseAllJobs();
+      return null;
+
+    case "resume_all_downloads":
+      resumeAllJobs();
+      return null;
+
+    case "retry_failed_downloads":
+      retryFailedJobs();
+      return null;
+
+    case "prioritize_download":
+      prioritizeJob(argStr(args, "jobId"));
       return null;
 
     case "list_jobs":
