@@ -255,10 +255,14 @@ async function mountShell(auth: Extract<AuthState, { stage: "ready" }>): Promise
     onEnqueue: (channelId, messageIds) => void enqueue(channelId, messageIds),
   });
   downloads = createDownloads({
-    onPause: (id) => void guard(() => ipc.pauseDownload(id)),
-    onResume: (id) => void guard(() => ipc.resumeDownload(id)),
-    onCancel: (id) => void guard(() => ipc.cancelDownload(id)),
-    onRetry: (id) => void guard(() => ipc.retryDownload(id)),
+    onPause: (id) => void runDownloadAction(() => ipc.pauseDownload(id)),
+    onResume: (id) => void runDownloadAction(() => ipc.resumeDownload(id)),
+    onCancel: (id) => void runDownloadAction(() => ipc.cancelDownload(id)),
+    onRetry: (id) => void runDownloadAction(() => ipc.retryDownload(id)),
+    onPrioritize: (id) => void runDownloadAction(() => ipc.prioritizeDownload(id)),
+    onPauseAll: () => void runDownloadAction(() => ipc.pauseAllDownloads()),
+    onResumeAll: () => void runDownloadAction(() => ipc.resumeAllDownloads()),
+    onRetryFailed: () => void runDownloadAction(() => ipc.retryFailedDownloads()),
     onReveal: (path) => void guard(() => ipc.revealInFolder(path)),
     onClearFinished: () =>
       void guard(async () => {
@@ -783,6 +787,11 @@ async function refreshJobs(): Promise<void> {
   for (const [id, job] of merged) jobs.set(id, job);
   downloads?.render([...jobs.values()]);
   browser?.setJobStates(jobStateIndex());
+}
+
+async function runDownloadAction(action: () => Promise<void>): Promise<void> {
+  await guard(action);
+  await refreshJobs();
 }
 
 async function enqueue(channelId: number, messageIds: number[]): Promise<void> {

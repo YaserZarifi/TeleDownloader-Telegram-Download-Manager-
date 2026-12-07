@@ -85,6 +85,10 @@ export function createDownloads(opts: {
   onResume: (id: string) => void;
   onCancel: (id: string) => void;
   onRetry: (id: string) => void;
+  onPrioritize: (id: string) => void;
+  onPauseAll: () => void;
+  onResumeAll: () => void;
+  onRetryFailed: () => void;
   onReveal: (path: string) => void;
   onClearFinished: () => void;
 }): DownloadsView {
@@ -107,13 +111,32 @@ export function createDownloads(opts: {
   ]);
   clearBtn.disabled = true;
 
+  const pauseAllBtn = el<"button">("button.btn.btn-ghost", { type: "button" }, [
+    el<"span">("span", { html: icon("pause", 14) }),
+    el<"span">("span", { text: "Pause all" }),
+  ]);
+  const resumeAllBtn = el<"button">("button.btn.btn-ghost", { type: "button" }, [
+    el<"span">("span", { html: icon("play", 14) }),
+    el<"span">("span", { text: "Resume all" }),
+  ]);
+  const retryFailedBtn = el<"button">("button.btn.btn-ghost", { type: "button" }, [
+    el<"span">("span", { html: icon("refresh", 14) }),
+    el<"span">("span", { text: "Retry failed" }),
+  ]);
+  const actions = el<"div">("div.transfer-actions", {}, [
+    pauseAllBtn,
+    resumeAllBtn,
+    retryFailedBtn,
+    clearBtn,
+  ]);
+
   const toolbar = el<"div">("div.toolbar", {}, [
     el<"div">("div.toolbar-title", {}, [
       el<"div">("div.eyebrow", { text: "Transfer queue" }),
       aggEl,
     ]),
     el<"div">("div.masthead-spacer"),
-    clearBtn,
+    actions,
   ]);
 
   const queue = el<"div">("div.queue", { role: "list", "aria-label": "Downloads" });
@@ -132,6 +155,9 @@ export function createDownloads(opts: {
 
   const onClear = (): void => opts.onClearFinished();
   clearBtn.addEventListener("click", onClear);
+  pauseAllBtn.addEventListener("click", () => opts.onPauseAll());
+  resumeAllBtn.addEventListener("click", () => opts.onResumeAll());
+  retryFailedBtn.addEventListener("click", () => opts.onRetryFailed());
 
   function syncAggregate(): void {
     const text = `${activeCount} active · ${speed(totalBps)}`;
@@ -241,6 +267,7 @@ export function createDownloads(opts: {
         kids.push(iconBtn("x", "Cancel download", true, () => opts.onCancel(job.id)));
         break;
       case "queued":
+        kids.push(iconBtn("arrowUp", "Move to front of queue", false, () => opts.onPrioritize(job.id)));
         kids.push(iconBtn("x", "Cancel download", true, () => opts.onCancel(job.id)));
         break;
       case "error":
@@ -404,6 +431,9 @@ export function createDownloads(opts: {
       let running = 0;
       let bps = 0;
       let finished = 0;
+      let waiting = 0;
+      let paused = 0;
+      let failed = 0;
 
       // Walk the desired order and slide each node into place. Nodes already
       // in position are not touched, so focus and scroll survive.
@@ -414,6 +444,9 @@ export function createDownloads(opts: {
           running++;
           bps += job.speed_bps;
         }
+        if (job.state === "queued") waiting++;
+        if (job.state === "paused") paused++;
+        if (job.state === "error") failed++;
         if (isFinished(job.state)) finished++;
 
         let row = rows.get(job.id);
@@ -443,6 +476,9 @@ export function createDownloads(opts: {
       totalBps = bps;
       syncAggregate();
       clearBtn.disabled = finished === 0;
+      pauseAllBtn.hidden = running + waiting === 0;
+      resumeAllBtn.hidden = paused === 0;
+      retryFailedBtn.hidden = failed === 0;
       showList(jobs.length > 0);
     },
 
@@ -461,6 +497,9 @@ export function createDownloads(opts: {
     destroy(): void {
       dead = true;
       clearBtn.removeEventListener("click", onClear);
+      pauseAllBtn.remove();
+      resumeAllBtn.remove();
+      retryFailedBtn.remove();
       for (const t of doneTimers.values()) clearTimeout(t);
       doneTimers.clear();
       // Action listeners live on nodes we drop wholesale, so they go with them.

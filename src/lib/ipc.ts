@@ -123,6 +123,10 @@ export const pauseDownload = (jobId: string) => call<void>("pause_download", { j
 export const resumeDownload = (jobId: string) => call<void>("resume_download", { jobId });
 export const cancelDownload = (jobId: string) => call<void>("cancel_download", { jobId });
 export const retryDownload = (jobId: string) => call<void>("retry_download", { jobId });
+export const pauseAllDownloads = () => call<void>("pause_all_downloads");
+export const resumeAllDownloads = () => call<void>("resume_all_downloads");
+export const retryFailedDownloads = () => call<void>("retry_failed_downloads");
+export const prioritizeDownload = (jobId: string) => call<void>("prioritize_download", { jobId });
 export const listJobs = () => call<Job[]>("list_jobs");
 export const clearFinished = () => call<void>("clear_finished");
 
