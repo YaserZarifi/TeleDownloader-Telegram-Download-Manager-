@@ -1,0 +1,55 @@
+name: Traffic stats
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Switch to the stats branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin traffic-stats; then
+            git checkout traffic-stats
+          else
+            git checkout --orphan traffic-stats
+            git rm -rf . -q
+          fi
+
+      - name: Collect clones and views
+        env:
+          GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          [ -f history.json ] || echo '{"clones":{},"views":{}}' > history.json
+          for kind in clones views; do
+            gh api "repos/$REPO/traffic/$kind" > "$kind.new.json"
+            jq --arg k "$kind" --slurpfile n "$kind.new.json" \
+              '.[$k] += ($n[0][$k] | map({key: .timestamp[0:10], value: {count: .count, uniques: .uniques}}) | from_entries)' \
+              history.json > history.tmp && mv history.tmp history.json
+            rm "$kind.new.json"
+          done
+
+          badge() {
+            jq -n --arg l "$1" --arg m "$2" --arg c "$3" \
+              '{schemaVersion:1,label:$l,message:$m,color:$c}' > "$4"
+          }
+          badge "clones" "$(jq '[.clones[].count] | add // 0' history.json)" "blue" clones.json
+          badge "page views" "$(jq '[.views[].count] | add // 0' history.json)" "informational" views.json
+
+      - name: Commit and push
+        run: |
+          git add history.json clones.json views.json
+          git diff --cached --quiet || git commit -m "chore: update traffic stats"
+          git push origin traffic-stats
