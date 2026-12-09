@@ -7,13 +7,16 @@
 [![Latest release][release-badge]][latest-release]
 [![Downloads][downloads-badge]][releases]
 [![Stars][stars-badge]][stargazers]
+[![Forks][forks-badge]][forks]
+[![Issues][issues-badge]][issues]
+[![Last commit][commit-badge]][commits]
 [![MIT license][license-badge]](LICENSE)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-informational?style=flat-square)
 ![Built with](https://img.shields.io/badge/built%20with-Rust%20%2B%20Tauri-orange?style=flat-square)
 
 **Browse any chat's media, pull files over parallel connections, and never lose progress.**
 
-[**⬇️ Download**][latest-release] · [Features](#features) · [How it works](#how-downloading-works) · [Privacy](#privacy) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[**⬇️ Download**][latest-release] · [Features](#features) · [How it works](#how-downloading-works) · [Privacy](#privacy) · [FAQ](#faq) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -30,6 +33,22 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 | 🔒 No middleman | ⚡ Parallel speed | 💾 Crash safe | 🕵️ Zero telemetry |
 |:---:|:---:|:---:|:---:|
 | Talks to Telegram directly | Several connections per file | Resumes exactly where it stopped | No analytics, no tracking |
+
+</div>
+
+---
+
+## TeleWire in numbers
+
+<div align="center">
+
+| | | | |
+|:---:|:---:|:---:|:---:|
+| ![Stars][stars-badge] | ![Forks][forks-badge] | ![Watchers][watchers-badge] | ![Open issues][issues-badge] |
+| ![Clones][clones-badge] | ![Page views][views-badge] | ![All downloads][downloads-badge] | ![Latest release downloads][latest-downloads-badge] |
+| ![Commits per month][activity-badge] | ![Contributors][contributors-badge] | ![Repo size][size-badge] | ![Top language][language-badge] |
+
+<sub>Clones and page views are collected daily by a GitHub Action and count from the day tracking started.</sub>
 
 </div>
 
@@ -60,6 +79,22 @@ It is free, open source and MIT licensed. There is nothing to pay for, ever.
 | 🔁 **Queue recovery** | Unfinished jobs return paused after restart; completed history stays available |
 | 🎛️ **Queue control** | Pause, resume, cancel and retry, with live per-connection throughput |
 | 🔔 **Update notifications** | Checks GitHub for new releases and shows the changelog before you decide whether to open it |
+
+---
+
+## How it compares
+
+| | TeleWire | Official Telegram app | Bot based downloaders | Command line tools |
+|---|:---:|:---:|:---:|:---:|
+| Files go straight from Telegram to your disk | ✅ | ✅ | ❌ | ✅ |
+| Desktop app with a visual interface | ✅ | ✅ | ❌ | ❌ |
+| Per-chat media library with sorting | ✅ | 🟡 | ❌ | ❌ |
+| Parallel chunked downloads | ✅ | 🟡 | 🟡 | 🟡 |
+| Resume after a crash | ✅ | 🟡 | ❌ | 🟡 |
+| Queue with priority and retry | ✅ | ❌ | 🟡 | 🟡 |
+| Free and open source | ✅ | ✅ | 🟡 | 🟡 |
+
+✅ yes, 🟡 depends on the tool, ❌ no. The last three columns describe categories, so individual tools will differ.
 
 ---
 
@@ -179,6 +214,73 @@ If crash or usage reporting is ever added, it will be explicit opt-in.
 
 ---
 
+## FAQ
+
+<details>
+<summary><b>Is it safe to sign in with my account?</b></summary>
+
+<br />
+
+Your session stays on your machine and nothing goes through a server of ours. Still, read the security caveat in the Privacy section about the `grammers` crypto code before you decide.
+
+</details>
+
+<details>
+<summary><b>Can Telegram limit or ban my account for using it?</b></summary>
+
+<br />
+
+TeleWire uses Telegram's normal client API and waits out every flood wait for as long as Telegram asks. Telegram sets the rules though, so there is no guarantee. Avoid running huge bulk downloads around the clock.
+
+</details>
+
+<details>
+<summary><b>Why is a download slower than I expected?</b></summary>
+
+<br />
+
+Speed depends on Telegram's data center, your connection and any flood waits on your account. Adaptive mode adds workers only when they actually raise throughput, so it may settle on fewer connections than you would guess.
+
+</details>
+
+<details>
+<summary><b>Where do my files go?</b></summary>
+
+<br />
+
+To the folder you pick in Settings. You can save them flat, by chat and month, or grouped by file type. Files still downloading end in `.part`, and a file with its real name is always complete.
+
+</details>
+
+<details>
+<summary><b>A video will not play inside the app</b></summary>
+
+<br />
+
+Playback uses your system WebView, so some codecs may be missing on your machine. The downloaded file is still in your destination folder and opens fine in any normal player.
+
+</details>
+
+<details>
+<summary><b>Windows says WebView2Loader.dll is missing, or SmartScreen warns me</b></summary>
+
+<br />
+
+For the missing DLL, use the `.msi` from the same release. The SmartScreen warning appears because builds are unsigned for now.
+
+</details>
+
+<details>
+<summary><b>Sign in fails on Linux</b></summary>
+
+<br />
+
+Make sure a Secret Service keyring such as GNOME Keyring or KWallet is running. For an AppImage FUSE error, start it with `--appimage-extract-and-run`.
+
+</details>
+
+---
+
 ## Responsible use
 
 TeleWire is a general-purpose download tool, and what you point it at is your call. You are responsible for having the right to download and use whatever you access with your account, the same expectation that applies to Telegram's official client.
@@ -265,6 +367,24 @@ Release builds add the workflow run number to the patch version in `src-tauri/ta
 
 ---
 
+## Activity
+
+<div align="center">
+<img src="https://repobeats.axiom.co/api/embed/REPOBEATS_ID.svg" alt="TeleWire repository activity" width="100%" />
+</div>
+
+---
+
+## Contributors
+
+<div align="center">
+<a href="https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=YaserZarifi/TeleDownloader-Telegram-Download-Manager-" alt="TeleWire contributors" />
+</a>
+</div>
+
+---
+
 ## Star history
 
 <div align="center">
@@ -296,9 +416,23 @@ MIT, see [LICENSE](LICENSE). Compatible with the MIT/Apache-2.0 dual license of 
 
 [release-badge]: https://img.shields.io/github/v/release/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=release
 [downloads-badge]: https://img.shields.io/github/downloads/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/total?style=flat-square&label=downloads
+[latest-downloads-badge]: https://img.shields.io/github/downloads/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/latest/total?style=flat-square&label=latest%20release
 [stars-badge]: https://img.shields.io/github/stars/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&logo=github&label=stars
+[forks-badge]: https://img.shields.io/github/forks/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&logo=github&label=forks
+[watchers-badge]: https://img.shields.io/github/watchers/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&logo=github&label=watchers
+[issues-badge]: https://img.shields.io/github/issues/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=issues
+[commit-badge]: https://img.shields.io/github/last-commit/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square&label=last%20commit
+[activity-badge]: https://img.shields.io/github/commit-activity/m/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square
+[contributors-badge]: https://img.shields.io/github/contributors/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square
+[size-badge]: https://img.shields.io/github/repo-size/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square
+[language-badge]: https://img.shields.io/github/languages/top/YaserZarifi/TeleDownloader-Telegram-Download-Manager-?style=flat-square
+[clones-badge]: https://img.shields.io/endpoint?style=flat-square&url=https%3A%2F%2Fraw.githubusercontent.com%2FYaserZarifi%2FTeleDownloader-Telegram-Download-Manager-%2Ftraffic-stats%2Fclones.json
+[views-badge]: https://img.shields.io/endpoint?style=flat-square&url=https%3A%2F%2Fraw.githubusercontent.com%2FYaserZarifi%2FTeleDownloader-Telegram-Download-Manager-%2Ftraffic-stats%2Fviews.json
 [license-badge]: https://img.shields.io/badge/license-MIT-blue?style=flat-square
 [latest-release]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases/latest
 [releases]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/releases
 [stargazers]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/stargazers
+[forks]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/network/members
+[issues]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/issues
+[commits]: https://github.com/YaserZarifi/TeleDownloader-Telegram-Download-Manager-/commits/master
 [tauri-prerequisites]: https://v2.tauri.app/start/prerequisites/#linux
